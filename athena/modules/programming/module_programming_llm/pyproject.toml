@@ -19,8 +19,8 @@ nltk = "3.10.4"
 
 [tool.poetry.group.dev.dependencies]
 types-requests = "2.33.0.20261030"
-pydantic = "2.14.3"
-prospector = { version = "1.20.0", extras = ["with_mypy"] }
+pydantic = "2.14.4"
+prospector = { version = "1.20.1", extras = ["with_mypy"] }
 
 [tool.poetry.group.test.dependencies]
 pytest = "9.2.0"
