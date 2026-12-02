@@ -85,6 +85,9 @@ def _estimated_usd_cost(usage: dict) -> float | None:
 class UsageHandler(BaseCallbackHandler):
     """Attach per-call usage and optional USD costs to Athena responses."""
 
+    def __init__(self, provider: str | None = None):
+        self.provider = provider
+
     def on_llm_end(self, response: LLMResult, **kwargs) -> None:
         cost_per_million_input_tokens = (
             _configured_rate("LLM_DEFAULT_MODEL_COST_PER_MILLION_INPUT_TOKEN") or 0.0
@@ -118,27 +121,31 @@ class UsageHandler(BaseCallbackHandler):
                 provider_usage = response_metadata.get("token_usage")
                 if provider_usage is None and single_request:
                     provider_usage = output_metadata.get("token_usage")
-                cost_usd = _reported_usd_cost(
-                    provider_usage if isinstance(provider_usage, dict) else {},
-                    generation_usage,
-                )
-                if cost_usd is None:
+                provider_usage = provider_usage if isinstance(provider_usage, dict) else {}
+                cost_usd = _reported_usd_cost(provider_usage, generation_usage)
+                if self.provider == "logos":
+                    if provider_usage.get("cost") is None:
+                        cost_usd = 0.0
+                elif cost_usd is None:
                     cost_usd = _estimated_usd_cost(generation_usage)
 
                 total_usage["numInputTokens"] += generation_usage["input_tokens"]
                 total_usage["numOutputTokens"] += generation_usage["output_tokens"]
                 total_usage["numTotalTokens"] += generation_usage["total_tokens"]
 
-                total_usage["cost"] += (
-                    int(generation_usage["input_tokens"])
-                    * cost_per_million_input_tokens
-                    / 1_000_000
-                )
-                total_usage["cost"] += (
-                    int(generation_usage["output_tokens"])
-                    * cost_per_million_output_tokens
-                    / 1_000_000
-                )
+                if self.provider == "logos":
+                    total_usage["cost"] += cost_usd or 0.0
+                else:
+                    total_usage["cost"] += (
+                        int(generation_usage["input_tokens"])
+                        * cost_per_million_input_tokens
+                        / 1_000_000
+                    )
+                    total_usage["cost"] += (
+                        int(generation_usage["output_tokens"])
+                        * cost_per_million_output_tokens
+                        / 1_000_000
+                    )
 
                 llm_calls.append(
                     {

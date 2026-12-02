@@ -396,3 +396,40 @@ def test_legacy_estimate_bills_input_at_input_rate(accounting, monkeypatch):
 
     assert metadata["totalUsage"]["cost"] == pytest.approx(0.000036)
     assert metadata["llmRequests"][0]["totalCostUsd"] is None
+
+
+@pytest.mark.parametrize("input_tokens, output_tokens, cost", [(12, 5, 0.000037), (12, 5, 0), (18, 3, None)])
+def test_logos_uses_reported_cost_or_zero_in_request_and_aggregate(
+    accounting, monkeypatch, input_tokens, output_tokens, cost
+):
+    handler, metadata = accounting
+    handler = type(handler)(provider="logos")
+    for suffix in ("", "_USD"):
+        monkeypatch.setenv(f"LLM_DEFAULT_MODEL_COST_PER_MILLION_INPUT_TOKEN{suffix}", "2")
+        monkeypatch.setenv(f"LLM_DEFAULT_MODEL_COST_PER_MILLION_OUTPUT_TOKEN{suffix}", "8")
+    response = _response(cost)
+    response["usage"].update(
+        prompt_tokens=input_tokens,
+        completion_tokens=output_tokens,
+        total_tokens=input_tokens + output_tokens,
+    )
+    if cost is None:
+        del response["usage"]["cost"]
+        del response["usage"]["cost_currency"]
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=response))
+    ) as client:
+        model = ChatOpenAI(
+            model="cost-test", api_key="test", base_url="http://cost.invalid/v1",
+            http_client=client, callbacks=[handler],
+        )
+        model.invoke("hello")
+
+    expected_cost = cost if cost is not None else 0
+    assert metadata["llmRequests"][0]["totalCostUsd"] == expected_cost
+    assert metadata["totalUsage"] == {
+        "numInputTokens": input_tokens,
+        "numOutputTokens": output_tokens,
+        "numTotalTokens": input_tokens + output_tokens,
+        "cost": expected_cost,
+    }
