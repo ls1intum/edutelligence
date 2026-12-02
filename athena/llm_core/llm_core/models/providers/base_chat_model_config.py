@@ -163,7 +163,7 @@ decreasing the model's likelihood to repeat the same line verbatim.
             target = kwargs if hasattr(tmpl, mapped) else model_kwargs
             target[mapped] = value
 
-        kwargs["callbacks"] = [UsageHandler()]
+        kwargs["callbacks"] = [UsageHandler(provider=self.PROVIDER)]
         return tmpl.__class__(**kwargs)
 
     @abstractmethod
