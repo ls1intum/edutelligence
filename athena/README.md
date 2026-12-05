@@ -20,8 +20,11 @@ LLM modules forward `usage.cost` as `totalCostUsd` when the response explicitly
 states `cost_currency: USD`.
 The amount must be finite and non-negative; a reported zero is kept. The
 LangChain ChatOpenAI nonstreaming response retains this information in its raw
-token usage. If the model or streaming adapter drops those extra usage fields,
-Athena uses an explicitly configured USD estimate instead.
+token usage. For providers other than Logos, if the model or streaming adapter
+drops those extra usage fields, Athena uses an explicitly configured USD estimate instead.
+
+For Logos, omitted costs indicate local inference and are reported as zero, with
+no configured-price fallback. Its `totalUsage.cost` sums the reported USD costs.
 
 The optional environment variables
 `LLM_DEFAULT_MODEL_COST_PER_MILLION_INPUT_TOKEN_USD`,
