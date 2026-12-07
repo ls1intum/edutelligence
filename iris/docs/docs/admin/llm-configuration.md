@@ -442,7 +442,8 @@ validates a click against the open offer and tells Iris which step follows:
   its own and says so. For text exercises, Iris includes the invitation to summarize with the solution. For programming exercises, it offers to summarize after a successful build applies the solution.
 - **Yes, I'll summarize it:** Iris says in a few sentences what the summary should cover. The next message is treated as that
   explanation, and Iris gives feedback on it.
-- **No thanks:** Artemis only records the choice; Iris does not answer it.
+- **No thanks:** Clicking this button records the choice without an Iris reply. A typed decline
+  records the same choice and Iris continues with a normal tutoring reply.
 - **A typed reply** instead of a click uses one classifier call to check for acceptance and rejection.
   If exactly one applies, Iris follows that choice. If neither applies, Iris closes the offer as
   `UNRELATED` and continues tutoring. If both apply or classification is unavailable or fails,

@@ -275,6 +275,9 @@ The instructor chose comprehensive help for this course. You may use all four st
 {% endif %}
 
 {# Custom Instructions #}
-{% if custom_instructions and not solution_unlocked %}
+{% if custom_instructions %}
+{% if solution_unlocked %}
+Follow the course instructions below except where they conflict with the specific solution or reflection step requested for this turn.
+{% endif %}
 {{ custom_instructions }}
 {% endif %}

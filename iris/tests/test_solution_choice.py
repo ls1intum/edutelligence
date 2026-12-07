@@ -425,7 +425,11 @@ def test_turn_context_includes_only_its_step_and_protects_the_reference(mode):
     shown = {heading for heading in STEP_HEADINGS.values() if heading in rendered}
     assert shown == ({STEP_HEADINGS[mode]} if mode in STEP_HEADINGS else set())
     assert ("INSTRUCTOR CODE" in rendered) == (mode == "solution")
+    prompt = " ".join(rendered.split())
+    if mode == "acknowledge":
+        assert "invite them to summarize the solution" in prompt
     if mode == "solution":
+        assert "invites the student to summarize" not in prompt
         assert rendered.count("</reference_solution>") == 1
 
 
@@ -441,11 +445,14 @@ def test_unlocked_solution_removes_the_refusal_rules(unlocked):
         .render(
             solution_unlocked=unlocked,
             chat_mode="PROGRAMMING_EXERCISE_CHAT",
-            custom_instructions="Never show code.",
+            custom_instructions="Use the Java standard library.",
         )
     )
     assert ("I won't write the solution" in rendered) == (not unlocked)
-    assert ("Never show code." in rendered) == (not unlocked)
+    assert "Use the Java standard library." in rendered
+    assert (
+        "conflict with the specific solution or reflection step" in rendered
+    ) == unlocked
     assert ("asked for the complete solution" in rendered) == unlocked
 
 
@@ -615,15 +622,6 @@ def test_a_push_that_did_not_apply_the_solution_ends_the_run_without_a_message(
     callback.finish.assert_called_once_with(tokens=[])
     callback.send_result.assert_not_called()
     callback.fail.assert_not_called()
-
-
-def test_iris_words_the_invitation_to_summarize_itself():
-    assert "invite them to summarize the solution" in " ".join(
-        render_turn_context("acknowledge").split()
-    )
-    assert "invites the student to summarize" not in " ".join(
-        render_turn_context("solution").split()
-    )
 
 
 @pytest.mark.parametrize(
