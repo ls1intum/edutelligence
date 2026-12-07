@@ -63,6 +63,7 @@ def dto(
         explains_solution=explains,
         solution_arm="OFFER",
         delivered_solution_message_id=None,
+        fallback_event=None,
         programming_exercise_submission=None,
         settings=None,
         programming_exercise=exercise if mode == IrisChatMode.EXERCISE else None,
@@ -622,6 +623,35 @@ def test_a_push_that_did_not_apply_the_solution_ends_the_run_without_a_message(
     callback.finish.assert_called_once_with(tokens=[])
     callback.send_result.assert_not_called()
     callback.fail.assert_not_called()
+
+
+def test_a_push_that_did_not_apply_the_solution_handles_the_handed_over_event(
+    monkeypatch,
+):
+    usage = MagicMock()
+    parent_call = MagicMock()
+    monkeypatch.setattr(
+        "iris.pipeline.chat.chat_pipeline.solution_applied",
+        lambda *_args: (False, [usage]),
+    )
+    monkeypatch.setattr(
+        "iris.pipeline.chat.chat_pipeline.AbstractAgentPipeline.__call__",
+        parent_call,
+    )
+    pipeline = ChatPipeline.__new__(ChatPipeline)
+    pipeline.chat_mode = IrisChatMode.EXERCISE
+    callback = MagicMock()
+    data = dto([])
+    data.fallback_event = "progress_stalled"
+    pipeline(
+        data,
+        variant=None,
+        callback=callback,
+        event=solution_choice.SOLUTION_APPLIED_EVENT,
+    )
+    assert pipeline.event == "progress_stalled"
+    assert parent_call.call_args.kwargs["initial_tokens"] == [usage]
+    callback.finish.assert_not_called()
 
 
 @pytest.mark.parametrize(
