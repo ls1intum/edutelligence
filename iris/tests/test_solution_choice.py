@@ -199,7 +199,10 @@ def test_classifier_failure_keeps_tutoring(classifier):
 def test_a_click_is_carried_out_without_the_classifier(
     classifier, choices, choice, mode
 ):
-    turn = plan(dto([message("Button label")], answered=choices, choice=choice))
+    turn = plan(
+        dto([message("Button label")], answered=choices, choice=choice),
+        SolutionChoiceSettings(),
+    )
     assert (turn.mode, turn.choice) == (mode, choice)
     classifier.decide.assert_not_called()
 
@@ -650,13 +653,15 @@ def test_the_workflow_markers_stay_out_of_the_conversation(marker):
 
 
 def test_the_usage_of_an_applied_check_is_billed_with_the_run(monkeypatch):
+    usage = MagicMock()
+    parent_call = MagicMock()
     monkeypatch.setattr(
         "iris.pipeline.chat.chat_pipeline.solution_applied",
-        lambda *_args: (True, ["usage"]),
+        lambda *_args: (True, [usage]),
     )
     monkeypatch.setattr(
         "iris.pipeline.chat.chat_pipeline.AbstractAgentPipeline.__call__",
-        lambda *_args, **_kwargs: None,
+        parent_call,
     )
     pipeline = ChatPipeline.__new__(ChatPipeline)
     pipeline.chat_mode = IrisChatMode.EXERCISE
@@ -666,4 +671,46 @@ def test_the_usage_of_an_applied_check_is_billed_with_the_run(monkeypatch):
         callback=MagicMock(),
         event=solution_choice.SOLUTION_APPLIED_EVENT,
     )
-    assert pipeline.applied_check_tokens == ["usage"]
+    assert parent_call.call_args.kwargs["initial_tokens"] == [usage]
+    assert usage.pipeline == pipeline.get_token_pipeline(None)
+
+
+@pytest.mark.parametrize(("mode", "can_switch"), [("offer", True), ("solution", False)])
+def test_context_switch_tool_is_unavailable_during_solution_delivery(
+    monkeypatch, mode, can_switch
+):
+    provider = MagicMock(return_value=lambda: None)
+    monkeypatch.setattr(
+        "iris.pipeline.chat.chat_pipeline.provide_switch_chat_context", provider
+    )
+    monkeypatch.setattr(
+        "iris.pipeline.chat.chat_pipeline.CHAT_TOOL_PROVIDERS", [provider]
+    )
+    pipeline = ChatPipeline.__new__(ChatPipeline)
+    pipeline.mcq_pipeline = MagicMock()
+    pipeline.solution_choice = SolutionChoiceTurn(mode=mode)
+    assert bool(pipeline.get_tools(MagicMock())) is can_switch
+
+
+def test_applied_check_usage_survives_agent_initialization_failure(monkeypatch):
+    usage = MagicMock()
+    monkeypatch.setattr(
+        "iris.pipeline.chat.chat_pipeline.solution_applied",
+        lambda *_args: (True, [usage]),
+    )
+    monkeypatch.setattr(
+        "iris.pipeline.abstract_agent_pipeline.VectorDatabase",
+        MagicMock(side_effect=RuntimeError("database unavailable")),
+    )
+    pipeline = ChatPipeline.__new__(ChatPipeline)
+    pipeline.chat_mode = IrisChatMode.EXERCISE
+    callback = MagicMock()
+
+    pipeline(
+        dto([]),
+        variant=None,
+        callback=callback,
+        event=solution_choice.SOLUTION_APPLIED_EVENT,
+    )
+
+    assert callback.fail.call_args.kwargs["tokens"] == [usage]

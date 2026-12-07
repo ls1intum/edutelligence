@@ -298,7 +298,7 @@ class LectureIngestionSettings(BaseModel):
 class SolutionChoiceSettings(BaseModel):
     """Ids of logos_decision models from llm_config.yml that detect requests for a complete solution.
 
-    Unset disables the workflow.
+    An unset model disables automatic classification for its AI selection. Explicit choices still work.
     """
 
     classifier_model: str | None = None

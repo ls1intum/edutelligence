@@ -410,7 +410,7 @@ If the `Pipelines` module shows `DOWN`, there is likely a model configuration is
 In programming and text exercise chats, Iris can detect that a student asks for the
 complete solution and let them choose: try it themselves with help, or see the solution.
 Set `solution_choice.classifier_model` in `application.yml` to the **id** of a
-`logos_decision` model from `llm_config.yml` to turn this on; it is off while the id is unset.
+`logos_decision` model from `llm_config.yml` to enable automatic classification. Students can still click choices on existing offers while the model ID is unset.
 A decision model answers through the Logos `/v1/systemone` endpoint with a probability
 instead of generated text, so the check takes well under a second.
 
@@ -444,10 +444,9 @@ validates a click against the open offer and tells Iris which step follows:
 - **Yes, I'll summarize it:** Iris says in a few sentences what the summary should cover. The next message is treated as that
   explanation, and Iris gives feedback on it.
 - **No thanks:** Artemis only records the choice; Iris does not answer it.
-- **A typed reply** instead of a click: the same model rates whether the reply chooses the
-  solution or accepts the summary, and Iris continues as if the matching button had been clicked. Artemis stores
-  that choice like a click. Any other reply declines: Artemis stores **Try it myself** or **No thanks**, and Iris tutors
-  as usual, whether the reply asks for help or starts a new question. If the classifier call fails, the reply
-  also counts as declining.
+- **A typed reply** instead of a click uses one classifier call to check for acceptance and rejection.
+  If exactly one applies, Iris follows that choice. If neither applies, Iris closes the offer as
+  `UNRELATED` and continues tutoring. If both apply or classification is unavailable or fails,
+  Artemis records `UNCLASSIFIED` and Iris continues tutoring.
 
 Update Artemis and Iris together before enabling the classifier.
