@@ -60,6 +60,7 @@ def dto(
         answered_offer=offer(answered) if answered else None,
         solution_choice=choice,
         explains_solution=explains,
+        solution_arm="OFFER",
         settings=None,
         programming_exercise=exercise if mode == IrisChatMode.EXERCISE else None,
         text_exercise=exercise if mode == IrisChatMode.TEXT_EXERCISE else None,
@@ -341,7 +342,9 @@ def test_post_agent_hook_attaches_the_offer_of_the_step_and_skips_the_guide(
     state = _post_agent_state()
     pipeline.post_agent_hook(state)
     state.callback.fail.assert_not_called()
-    assert pipeline._refine_response.called == (mode in ("normal", "hint", "explain"))
+    assert pipeline._refine_response.called == (
+        mode in ("normal", "offer", "hint", "explain")
+    )
     assert pipeline._generate_suggestions.called == (
         mode in ("normal", "hint", "solution", "explain")
     )
@@ -378,6 +381,7 @@ def render_turn_context(mode, reference=None):
 
 STEP_HEADINGS = {
     "offer": "# The student asks for the complete solution",
+    "refuse": "# The student asks for the complete solution",
     "hint": "# The student chose to try it themselves",
     "solution": "# Deliver the complete solution",
     "summarize": "# The student wants to summarize the solution",
@@ -388,8 +392,8 @@ STEP_HEADINGS = {
 @pytest.mark.parametrize("mode", [*STEP_HEADINGS, "normal"])
 def test_turn_context_has_exactly_the_instructions_of_its_step(mode):
     rendered = render_turn_context(mode)
-    shown = [heading for heading in STEP_HEADINGS.values() if heading in rendered]
-    assert shown == ([STEP_HEADINGS[mode]] if mode in STEP_HEADINGS else [])
+    shown = {heading for heading in STEP_HEADINGS.values() if heading in rendered}
+    assert shown == ({STEP_HEADINGS[mode]} if mode in STEP_HEADINGS else set())
 
 
 @pytest.mark.parametrize("mode", ["normal", "hint", "summarize", "explain", "solution"])
@@ -472,3 +476,29 @@ def test_solution_choice_configuration_loads_both_model_assignments(enabled):
     assert configured.classifier_model_local == (
         "local-classifier" if enabled else None
     )
+
+
+REASONING = "giving one concrete reason tied to this task and the student's work so far"
+
+
+@pytest.mark.parametrize(("mode", "offers"), [("offer", True), ("refuse", False)])
+def test_both_arms_give_the_same_reasoning_and_differ_only_in_the_choice(mode, offers):
+    assert not SolutionChoiceTurn(mode=mode).solution_unlocked
+    rendered = render_turn_context(mode)
+    assert "Answer as you usually would under all your" in rendered
+    assert REASONING in " ".join(rendered.split())
+    assert ("you can still show it" in rendered) == offers
+    assert ("you do not write the solution for them" in rendered) == (not offers)
+    assert (solution_choice.context_offer(dto([]), mode) is not None) == offers
+
+
+@pytest.mark.parametrize(("probability", "mode"), [(0.9, "refuse"), (0.1, "normal")])
+def test_the_control_arm_refuses_a_solution_request_with_the_same_reasoning(
+    classifier, probability, mode
+):
+    classifier.decide.return_value = (probability, "usage")
+    data = dto([message("Give me the solution")])
+    data.solution_arm = "CONTROL"
+    turn = plan(data)
+    assert (turn.mode, turn.choice) == (mode, None)
+    assert turn.suggests_follow_ups

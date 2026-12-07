@@ -22,7 +22,7 @@ from iris.pipeline.chat.iris_chat_mode import IrisChatMode
 
 logger = get_logger(__name__)
 
-Mode = Literal["normal", "offer", "hint", "solution", "summarize", "explain"]
+Mode = Literal["normal", "offer", "refuse", "hint", "solution", "summarize", "explain"]
 
 CLASSIFIER_PROMPT = """You classify the latest student message, not the conversation as a whole.
 Does ONLY the message marked isTarget request a complete solution to a task?
@@ -97,11 +97,12 @@ class SolutionChoiceTurn:
 
     @property
     def solution_unlocked(self) -> bool:
-        """The usual no-solution rule is lifted once the student explicitly asked for the solution.
+        """The usual no-solution rule is lifted while Iris shows the solution and asks for the summary.
 
-        It is back for the student's own explanation: that turn gives feedback and otherwise tutors as usual.
+        The offer keeps the usual rules, so that it answers like a turn without the workflow, only
+        without refusing; the student's own explanation is tutored as usual again.
         """
-        return self.mode in ("offer", "solution", "summarize")
+        return self.mode in ("solution", "summarize")
 
     @property
     def suggests_follow_ups(self) -> bool:
@@ -123,6 +124,11 @@ def plan_turn(
     """Decide how Iris answers the latest student message in a chat of the given mode."""
     turn = SolutionChoiceTurn()
     if not dto.solution_choice_enabled or event or chat_mode not in _EXERCISE_MODES:
+        return turn
+    # The control arm gives the offer arm's reasoning for a solution request, then refuses; it makes no offer.
+    if dto.solution_arm == "CONTROL":
+        if _decide(dto, config, CLASSIFIER_PROMPT, local, turn.tokens):
+            turn.mode = "refuse"
         return turn
     offer = dto.answered_offer
     if offer is not None:

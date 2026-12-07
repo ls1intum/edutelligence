@@ -6,14 +6,18 @@ time of the latest message.
 
 Current Date: {{ current_date }}
 
-{% if solution_choice_mode == "offer" %}
+{% if solution_choice_mode in ("offer", "refuse") %}
 # The student asks for the complete solution
-The student asks for the complete solution. In two or three short sentences in the
-student's language, say that just getting the solution is usually not the best way to
-learn it, giving one concrete reason tied to this task and their work so far, but that
-you can show it to them. Then let them decide how they would rather go about it: see the
-complete solution, or work through it themselves with your help. Do not write the
-solution or a hint in this answer.
+The student asks for the complete solution. Answer as you usually would under all your
+usual rules. Explain why just getting the solution is not a good idea for learning here,
+giving one concrete reason tied to this task and the student's work so far.
+{% if solution_choice_mode == "offer" %}
+Do not refuse: do not say that you can't, won't or aren't allowed to show the solution.
+Say that you can still show it to them if they want. Artemis adds the choice below your
+answer, so do not list the options. Do not write the solution in this answer.
+{% else %}
+For that reason you do not write the solution for them; say so.
+{% endif %}
 {% elif solution_choice_mode == "hint" %}
 # The student chose to try it themselves
 You offered the complete solution, and the student chose to work on the request that

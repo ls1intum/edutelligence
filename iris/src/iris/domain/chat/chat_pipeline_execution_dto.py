@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import Field, model_validator
 
@@ -57,6 +57,11 @@ class ChatPipelineExecutionDTO(PipelineExecutionDTO):
     )
     # The message follows the request to summarize the solution in the student's own words.
     explains_solution: bool = Field(alias="explainsSolution", default=False)
+    # The group of the study: OFFER lets the student choose the solution, CONTROL gives the same
+    # reasoning for a solution request but refuses. Sent by Artemis while the workflow is enabled.
+    solution_arm: Literal["OFFER", "CONTROL"] = Field(
+        alias="solutionArm", default="OFFER"
+    )
 
     @model_validator(mode="after")
     def extract_lecture_unit_id_from_combined_view_context(self):
