@@ -15,3 +15,13 @@ class SolutionOffer(BaseModel):
     entity_id: int = Field(alias="entityId")
     # The buttons, in order; Artemis accepts only these choices for the offer.
     choices: list[SolutionChoice]
+    reflected_solution_message_id: int | None = Field(
+        alias="reflectedSolutionMessageId", default=None
+    )
+
+
+class SolutionRequest(BaseModel):
+    type: Literal["solution-request"] = "solution-request"
+    group: Literal["OFFER", "CONTROL"]
+    chat_mode: str = Field(alias="chatMode")
+    entity_id: int = Field(alias="entityId")

@@ -2,7 +2,11 @@ from typing import List, Literal, Optional
 
 from pydantic import Field
 
-from iris.domain.chat.solution_choice_dto import SolutionChoice, SolutionOffer
+from iris.domain.chat.solution_choice_dto import (
+    SolutionChoice,
+    SolutionOffer,
+    SolutionRequest,
+)
 from iris.domain.data.compaction_dto import CompactionDTO
 from iris.domain.status.activity_dto import ActivityDTO
 from iris.domain.status.status_update_dto import StatusUpdateDTO
@@ -19,7 +23,7 @@ class ChatStatusUpdateDTO(StatusUpdateDTO):
         Field(alias="solutionChoice", default=None)
     )
     # Marks an answer to a message Iris recognized as a request for the complete solution, in both groups.
-    solution_request: Optional[Literal["OFFER", "CONTROL"]] = Field(
+    solution_request: Optional[SolutionRequest] = Field(
         alias="solutionRequest", default=None
     )
     final: Optional[bool] = Field(alias="final", default=None)

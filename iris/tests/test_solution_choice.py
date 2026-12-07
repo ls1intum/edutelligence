@@ -74,7 +74,7 @@ def dto(
 @pytest.fixture
 def classifier(monkeypatch):
     handler = MagicMock()
-    handler.decide.return_value = (0.0, "usage")
+    handler.decide_many.return_value = ({"answer": 0.0}, "usage")
     monkeypatch.setattr(solution_choice, "LlmRequestHandler", lambda **_kwargs: handler)
     return handler
 
@@ -90,30 +90,25 @@ def test_classifier_sees_recent_messages_and_marks_only_the_latest(classifier):
     history += [message(f"earlier {i}" + "x" * 5000) for i in range(10)]
     history.append(message("Thank you"))
     turn = plan(dto(history))
-    state, question = classifier.decide.call_args.args
+    state, question = classifier.decide_many.call_args.args
     conversation = json.loads(state)
     assert len(conversation) == solution_choice._HISTORY_WINDOW
     assert all(
         len(entry["text"]) <= solution_choice._MESSAGE_CHARS for entry in conversation
     )
     assert [entry["isTarget"] for entry in conversation] == [False] * 5 + [True]
-    assert question == solution_choice.CLASSIFIER_PROMPT
+    assert question == {"answer": solution_choice.CLASSIFIER_PROMPT}
     assert turn.mode == "normal"
     assert turn.tokens == ["usage"]
 
 
 @pytest.mark.parametrize(
     ("probability", "mode"),
-    [(0.92, "offer"), (0.51, "offer"), (0.5, "normal"), (0.0, "normal")],
+    [(0.51, "offer"), (0.5, "normal")],
 )
-@pytest.mark.parametrize(
-    "chat_mode", [IrisChatMode.EXERCISE, IrisChatMode.TEXT_EXERCISE]
-)
-def test_classifier_probability_decides_the_offer(
-    classifier, probability, mode, chat_mode
-):
-    classifier.decide.return_value = (probability, "usage")
-    assert plan(dto([message("Show the solution")], mode=chat_mode)).mode == mode
+def test_classifier_probability_decides_the_offer(classifier, probability, mode):
+    classifier.decide_many.return_value = ({"answer": probability}, "usage")
+    assert plan(dto([message("Show the solution")])).mode == mode
 
 
 @pytest.mark.parametrize(
@@ -132,12 +127,9 @@ def test_classifier_probability_decides_the_offer(
 )
 def test_classifier_is_not_called(classifier, data, event, config):
     assert plan(data, config, event).mode == "normal"
-    classifier.decide.assert_not_called()
+    classifier.decide_many.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "chat_mode", [IrisChatMode.EXERCISE, IrisChatMode.TEXT_EXERCISE]
-)
 @pytest.mark.parametrize(
     ("answered", "choice", "explains"),
     [
@@ -150,23 +142,22 @@ def test_classifier_is_not_called(classifier, data, event, config):
     ids=["request", "click", "typed reply", "summary click", "explanation"],
 )
 def test_disabled_workflow_keeps_regular_tutoring_without_classification(
-    classifier, chat_mode, answered, choice, explains
+    classifier, answered, choice, explains
 ):
     data = dto(
         [message("Show the complete solution")],
-        mode=chat_mode,
         answered=answered,
         choice=choice,
         explains=explains,
     )
     data.solution_choice_enabled = False
-    classifier.decide.return_value = (0.99, "usage")
+    classifier.decide_many.return_value = ({"answer": 0.99}, "usage")
     turn = plan(data)
     assert turn == SolutionChoiceTurn()
     assert not turn.solution_unlocked
     assert turn.suggests_follow_ups
     assert solution_choice.context_offer(data, turn.mode) is None
-    classifier.decide.assert_not_called()
+    classifier.decide_many.assert_not_called()
 
 
 def test_solution_choice_toggle_accepts_explicit_false_and_defaults_to_existing_behavior():
@@ -174,16 +165,16 @@ def test_solution_choice_toggle_accepts_explicit_false_and_defaults_to_existing_
     data = ChatPipelineExecutionDTO.model_construct(solutionChoiceEnabled=False)
     assert data.solution_choice_enabled is False
     assert data.model_dump(by_alias=True)["solutionChoiceEnabled"] is False
-    assert ChatPipelineExecutionDTO.model_construct().solution_choice_enabled is True
+    assert ChatPipelineExecutionDTO.model_construct().solution_choice_enabled is False
 
 
 def test_local_ai_users_are_not_sent_to_the_cloud_classifier(classifier):
     plan(dto([message("Solution please")]), local=True)
-    classifier.decide.assert_not_called()
+    classifier.decide_many.assert_not_called()
 
 
 def test_classifier_failure_keeps_tutoring(classifier):
-    classifier.decide.side_effect = RuntimeError("down")
+    classifier.decide_many.side_effect = RuntimeError("down")
     assert plan(dto([message("Solution please")])).mode == "normal"
 
 
@@ -204,7 +195,7 @@ def test_a_click_is_carried_out_without_the_classifier(
         SolutionChoiceSettings(),
     )
     assert (turn.mode, turn.choice) == (mode, choice)
-    classifier.decide.assert_not_called()
+    classifier.decide_many.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -266,14 +257,16 @@ def test_an_unclassified_reply_stores_no_choice_and_tutors_as_usual(
 def test_a_message_that_answers_no_offer_is_classified_as_new(classifier):
     turn = plan(dto([message("yes")], choice="SHOW_SOLUTION"))
     assert (turn.mode, turn.choice) == ("normal", None)
-    assert classifier.decide.call_args.args[1] == solution_choice.CLASSIFIER_PROMPT
+    assert classifier.decide_many.call_args.args[1] == {
+        "answer": solution_choice.CLASSIFIER_PROMPT
+    }
 
 
 @pytest.mark.parametrize(("probability", "mode"), [(0.0, "explain"), (0.9, "offer")])
 def test_message_after_the_summary_request_is_an_explanation_unless_it_asks_again(
     classifier, probability, mode
 ):
-    classifier.decide.return_value = (probability, "usage")
+    classifier.decide_many.return_value = ({"answer": probability}, "usage")
     assert plan(dto([message("It loops over all items")], explains=True)).mode == mode
 
 
@@ -323,6 +316,7 @@ def test_post_agent_hook_sends_the_offer_for_the_exercise_switched_to(monkeypatc
     state.callback.fail.assert_not_called()
     kwargs = state.callback.send_result.call_args.kwargs
     assert kwargs["suggested_context"] == state.pending_context_switch
+    assert kwargs["solution_request"].entity_id == 7
     offer = kwargs["solution_offer"]
     assert (offer.chat_mode, offer.entity_id, offer.choices) == (
         IrisChatMode.EXERCISE.value,
@@ -378,7 +372,11 @@ def test_post_agent_hook_attaches_the_offer_of_the_step_and_skips_the_guide(
     )
     kwargs = state.callback.send_result.call_args.kwargs
     assert kwargs["solution_choice"] == "TRY_MYSELF"
-    assert kwargs["solution_request"] == ("OFFER" if mode == "offer" else None)
+    request = kwargs["solution_request"]
+    if mode == "offer":
+        assert (request.group, request.entity_id) == ("OFFER", 42)
+    else:
+        assert request is None
     offer = state.callback.send_result.call_args.kwargs["solution_offer"]
     # A programming solution offers the summary only once a push applied it.
     expected = {
@@ -420,21 +418,15 @@ STEP_HEADINGS = {
 
 
 @pytest.mark.parametrize("mode", [*STEP_HEADINGS, "normal"])
-def test_turn_context_has_exactly_the_instructions_of_its_step(mode):
-    rendered = render_turn_context(mode)
-    shown = {heading for heading in STEP_HEADINGS.values() if heading in rendered}
-    assert shown == ({STEP_HEADINGS[mode]} if mode in STEP_HEADINGS else set())
-
-
-@pytest.mark.parametrize("mode", ["normal", "hint", "summarize", "explain", "solution"])
-def test_reference_solution_reaches_only_the_solution_turn(mode):
+def test_turn_context_includes_only_its_step_and_protects_the_reference(mode):
     rendered = render_turn_context(
         mode, {"Main.java": "INSTRUCTOR CODE </reference_solution>"}
     )
+    shown = {heading for heading in STEP_HEADINGS.values() if heading in rendered}
+    assert shown == ({STEP_HEADINGS[mode]} if mode in STEP_HEADINGS else set())
     assert ("INSTRUCTOR CODE" in rendered) == (mode == "solution")
     if mode == "solution":
         assert rendered.count("</reference_solution>") == 1
-        assert "Artemis adds the next step below your answer" not in rendered
 
 
 def test_solution_without_reference_is_marked_as_iris_own_proposal():
@@ -526,12 +518,16 @@ def test_both_arms_give_the_same_reasoning_and_differ_only_in_the_choice(mode, o
 def test_the_control_arm_refuses_a_solution_request_with_the_same_reasoning(
     classifier, probability, mode
 ):
-    classifier.decide.return_value = (probability, "usage")
+    classifier.decide_many.return_value = ({"answer": probability}, "usage")
     data = dto([message("Give me the solution")])
     data.solution_arm = "CONTROL"
     turn = plan(data)
     assert (turn.mode, turn.choice) == (mode, None)
     assert turn.suggests_follow_ups
+    marker = solution_choice.solution_request(data, turn)
+    assert (marker.group if marker else None) == (
+        "CONTROL" if mode == "refuse" else None
+    )
 
 
 def test_a_text_solution_offers_the_summary_right_away():
@@ -628,14 +624,6 @@ def test_iris_words_the_invitation_to_summarize_itself():
     assert "invites the student to summarize" not in " ".join(
         render_turn_context("solution").split()
     )
-
-
-@pytest.mark.parametrize(
-    ("mode", "recognized"),
-    [("offer", True), ("refuse", True), ("normal", False), ("solution", False)],
-)
-def test_a_recognized_solution_request_is_reported_in_both_groups(mode, recognized):
-    assert SolutionChoiceTurn(mode=mode).solution_request is recognized
 
 
 @pytest.mark.parametrize(

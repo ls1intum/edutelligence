@@ -46,7 +46,7 @@ class ChatPipelineExecutionDTO(PipelineExecutionDTO):
     )
     text_exercise_submission: str = Field(alias="textExerciseSubmission", default="")
     # Artemis sends its platform-wide runtime toggle for every run.
-    solution_choice_enabled: bool = Field(alias="solutionChoiceEnabled", default=True)
+    solution_choice_enabled: bool = Field(alias="solutionChoiceEnabled", default=False)
 
     # Artemis decides from the history where the latest message stands in the solution workflow.
     # The offer the message answers, by click or text; None if it answers none.

@@ -23,6 +23,7 @@ from iris.pipeline.chat.solution_choice import (
     plan_turn,
     reference_solution,
     solution_applied,
+    solution_request,
 )
 from iris.pipeline.prompts.environment import prompt_environment
 from iris.pipeline.session_title_generation_pipeline import (
@@ -227,7 +228,6 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
     event: Optional[str]
     # Replaced per run in __call__; the default is the ordinary tutoring turn and is never mutated.
     solution_choice: SolutionChoiceTurn = SolutionChoiceTurn()
-    # Usage of the check whether a push applied the delivered solution, billed with the run.
     session_title_pipeline: SessionTitleGenerationPipeline
     citation_pipeline: CitationPipeline
     suggestion_pipeline: Optional[InteractionSuggestionPipeline]
@@ -398,10 +398,8 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
                     ),
                     solution_choice=self.solution_choice.choice
                     or self.solution_choice.reply_status,
-                    solution_request=(
-                        state.dto.solution_arm
-                        if self.solution_choice.solution_request
-                        else None
+                    solution_request=solution_request(
+                        state.dto, self.solution_choice, state.pending_context_switch
                     ),
                 )
             logger.info(
@@ -1123,11 +1121,20 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
 
             # Delegate to parent class for standardized execution
             local = dto.settings is not None and dto.settings.is_local()
-            # After a push that raised the score, Iris writes only if the push applied the delivered
+            # After a successful build, Iris writes only if the push applied the delivered
             # solution; otherwise the run ends without a message and without the agent.
             usage = []
+            self.tokens = usage
             if event == SOLUTION_APPLIED_EVENT:
+                if (
+                    not dto.solution_choice_enabled
+                    or dto.solution_arm != "OFFER"
+                    or self.chat_mode != IrisChatMode.EXERCISE
+                ):
+                    callback.finish(tokens=usage)
+                    return
                 applied, usage = solution_applied(dto, settings.solution_choice, local)
+                self.tokens = usage
                 for token in usage:
                     token.pipeline = self.get_token_pipeline(None)
                 if not applied:

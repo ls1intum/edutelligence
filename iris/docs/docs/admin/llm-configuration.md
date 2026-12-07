@@ -439,8 +439,7 @@ validates a click against the open offer and tells Iris which step follows:
 - **Try it myself:** Iris encourages the choice and gives one concrete hint.
 - **Show the solution:** Artemis attaches the instructor's solution repository or the text
   exercise's example solution, and Iris bases its solution on it. Without one, Iris writes
-  its own and says so. Below the answer, the client shows a fixed invitation to summarize the
-  solution in their own words as practice, again with two buttons.
+  its own and says so. For text exercises, Iris includes the invitation to summarize with the solution. For programming exercises, it offers to summarize after a successful build applies the solution.
 - **Yes, I'll summarize it:** Iris says in a few sentences what the summary should cover. The next message is treated as that
   explanation, and Iris gives feedback on it.
 - **No thanks:** Artemis only records the choice; Iris does not answer it.
