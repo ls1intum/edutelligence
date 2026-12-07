@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import Field
 
@@ -15,8 +15,12 @@ class ChatStatusUpdateDTO(StatusUpdateDTO):
     result: Optional[str] = None
     solution_offer: Optional[SolutionOffer] = Field(alias="solutionOffer", default=None)
     # The choice the answer carries out for the offer it answers, clicked or typed; Artemis stores it on the answer.
-    solution_choice: Optional[SolutionChoice] = Field(
-        alias="solutionChoice", default=None
+    solution_choice: Optional[SolutionChoice | Literal["UNRELATED", "UNCLASSIFIED"]] = (
+        Field(alias="solutionChoice", default=None)
+    )
+    # Marks an answer to a message Iris recognized as a request for the complete solution, in both groups.
+    solution_request: Optional[Literal["OFFER", "CONTROL"]] = Field(
+        alias="solutionRequest", default=None
     )
     final: Optional[bool] = Field(alias="final", default=None)
     partial_result: Optional[str] = Field(alias="partialResult", default=None)

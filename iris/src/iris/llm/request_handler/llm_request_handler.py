@@ -133,6 +133,11 @@ class LlmRequestHandler(RequestHandler):
         """Return the probability that the answer to the question about the state is yes."""
         return self._select_model(LogosDecisionModel).decide(state, question)
 
+    def decide_many(
+        self, state: str, questions: dict[str, str]
+    ) -> tuple[dict[str, float], TokenUsageDTO]:
+        return self._select_model(LogosDecisionModel).decide_many(state, questions)
+
     def split_text_semantically(
         self,
         text: str,

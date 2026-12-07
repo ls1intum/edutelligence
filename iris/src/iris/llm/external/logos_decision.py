@@ -42,12 +42,21 @@ class LogosDecisionModel(LanguageModel):
         )
 
     def decide(self, state: str, question: str) -> tuple[float, TokenUsageDTO]:
+        answers, usage = self.decide_many(state, {"answer": question})
+        return answers["answer"], usage
+
+    def decide_many(
+        self, state: str, questions: dict[str, str]
+    ) -> tuple[dict[str, float], TokenUsageDTO]:
         response = self._client.post(
             "/systemone",
             json={
                 "model": self.model,
                 "state": state,
-                "questions": {"answer": {"type": "noul", "instructions": question}},
+                "questions": {
+                    name: {"type": "noul", "instructions": question}
+                    for name, question in questions.items()
+                },
             },
         )
         response.raise_for_status()
@@ -57,4 +66,4 @@ class LogosDecisionModel(LanguageModel):
             usage.num_input_tokens = result.usage.input_tokens
             usage.num_output_tokens = result.usage.output_tokens
             usage.usage_reported = True
-        return result.answers["answer"].noul, usage
+        return {name: result.answers[name].noul for name in questions}, usage

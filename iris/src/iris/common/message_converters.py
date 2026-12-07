@@ -209,6 +209,10 @@ def describe_json_content(json_content) -> str:
     """
     if not isinstance(json_content, dict):
         return json.dumps(json_content, ensure_ascii=False)[:2000]
+    # The markers of the solution workflow are for Artemis and the study data; Iris gets the
+    # workflow step from the request, so they would only add noise to the conversation.
+    if str(json_content.get("type", "")).startswith("solution-"):
+        return ""
     quiz = _describe_quiz(json_content)
     if quiz is not None:
         if len(quiz) > MAX_QUIZ_DESCRIPTION_CHARS:

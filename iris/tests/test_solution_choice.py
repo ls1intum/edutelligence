@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 import iris.pipeline.pipeline  # noqa: F401  pylint: disable=unused-import
+from iris.common.message_converters import describe_json_content
 from iris.common.pyris_message import IrisMessageRole, PyrisMessage
 from iris.config import Settings, SolutionChoiceSettings
 from iris.domain.chat.chat_pipeline_execution_dto import ChatPipelineExecutionDTO
@@ -207,7 +208,7 @@ def test_a_click_is_carried_out_without_the_classifier(
     ("choices", "probability", "mode", "choice", "prompt"),
     [
         (SOLUTION_OFFER, 0.9, "solution", "SHOW_SOLUTION", "CHOICE_PROMPT"),
-        (SOLUTION_OFFER, 0.2, "normal", "TRY_MYSELF", "CHOICE_PROMPT"),
+        (SOLUTION_OFFER, 0.2, "hint", "TRY_MYSELF", "CHOICE_PROMPT"),
         (SUMMARY_OFFER, 0.9, "summarize", "SUMMARIZE", "SUMMARY_PROMPT"),
         (SUMMARY_OFFER, 0.1, "normal", "SKIP_SUMMARY", "SUMMARY_PROMPT"),
     ],
@@ -215,27 +216,48 @@ def test_a_click_is_carried_out_without_the_classifier(
 def test_a_typed_reply_is_classified_into_the_matching_button(
     classifier, choices, probability, mode, choice, prompt
 ):
-    classifier.decide.return_value = (probability, "usage")
+    classifier.decide_many.return_value = (
+        {"accept": probability, "decline": 1 - probability},
+        "usage",
+    )
     turn = plan(dto([message("yes")], answered=choices))
     assert (turn.mode, turn.choice) == (mode, choice)
-    assert classifier.decide.call_args.args[1] == getattr(solution_choice, prompt)
+    assert classifier.decide_many.call_args.args[1]["accept"] == getattr(
+        solution_choice, prompt
+    )
     assert turn.tokens == ["usage"]
 
 
+@pytest.mark.parametrize(
+    ("probability", "status"), [(0.1, "UNRELATED"), (0.9, "UNCLASSIFIED")]
+)
+def test_ambiguous_or_unrelated_replies_keep_tutoring(classifier, probability, status):
+    classifier.decide_many.return_value = (
+        {"accept": probability, "decline": probability},
+        "usage",
+    )
+    turn = plan(dto([message("A different question")], answered=SOLUTION_OFFER))
+    assert (turn.mode, turn.choice, turn.reply_status) == ("normal", None, status)
+    classifier.decide_many.assert_called_once()
+
+
 def test_a_click_that_is_not_a_button_of_the_offer_is_read_as_typed(classifier):
-    classifier.decide.return_value = (0.9, "usage")
+    classifier.decide_many.return_value = ({"accept": 0.9, "decline": 0.1}, "usage")
     turn = plan(dto([message("yes")], answered=SUMMARY_OFFER, choice="SHOW_SOLUTION"))
     assert turn.choice == "SUMMARIZE"
 
 
-@pytest.mark.parametrize(
-    ("choices", "choice"),
-    [(SOLUTION_OFFER, "TRY_MYSELF"), (SUMMARY_OFFER, "SKIP_SUMMARY")],
-)
-def test_failed_reply_classification_declines_the_offer(classifier, choices, choice):
-    classifier.decide.side_effect = RuntimeError("down")
-    turn = plan(dto([message("yes")], answered=choices))
-    assert (turn.mode, turn.choice) == ("normal", choice)
+@pytest.mark.parametrize("choices", [SOLUTION_OFFER, SUMMARY_OFFER])
+@pytest.mark.parametrize("case", ["failing", "unconfigured"])
+def test_an_unclassified_reply_stores_no_choice_and_tutors_as_usual(
+    classifier, choices, case
+):
+    """A missing classification is not a decline: the data must tell them apart."""
+    classifier.decide_many.side_effect = RuntimeError("down")
+    config = SolutionChoiceSettings() if case == "unconfigured" else CONFIG
+    turn = plan(dto([message("yes")], answered=choices), config)
+    assert (turn.mode, turn.choice) == ("normal", None)
+    assert turn.reply_status == "UNCLASSIFIED"
 
 
 def test_a_message_that_answers_no_offer_is_classified_as_new(classifier):
@@ -351,9 +373,9 @@ def test_post_agent_hook_attaches_the_offer_of_the_step_and_skips_the_guide(
     assert pipeline._generate_suggestions.called == (
         mode in ("normal", "hint", "solution", "acknowledge", "explain")
     )
-    assert (
-        state.callback.send_result.call_args.kwargs["solution_choice"] == "TRY_MYSELF"
-    )
+    kwargs = state.callback.send_result.call_args.kwargs
+    assert kwargs["solution_choice"] == "TRY_MYSELF"
+    assert kwargs["solution_request"] == ("OFFER" if mode == "offer" else None)
     offer = state.callback.send_result.call_args.kwargs["solution_offer"]
     # A programming solution offers the summary only once a push applied it.
     expected = {
@@ -603,3 +625,45 @@ def test_iris_words_the_invitation_to_summarize_itself():
     assert "invites the student to summarize" not in " ".join(
         render_turn_context("solution").split()
     )
+
+
+@pytest.mark.parametrize(
+    ("mode", "recognized"),
+    [("offer", True), ("refuse", True), ("normal", False), ("solution", False)],
+)
+def test_a_recognized_solution_request_is_reported_in_both_groups(mode, recognized):
+    assert SolutionChoiceTurn(mode=mode).solution_request is recognized
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        {"type": "solution-offer", "choices": SOLUTION_OFFER},
+        {"type": "solution-reply", "offerMessageId": 2},
+        {"type": "solution-choice", "choice": "SHOW_SOLUTION"},
+        {"type": "solution-request"},
+    ],
+)
+def test_the_workflow_markers_stay_out_of_the_conversation(marker):
+    assert describe_json_content(marker) == ""
+    assert "Structured content" in describe_json_content({"type": "other"})
+
+
+def test_the_usage_of_an_applied_check_is_billed_with_the_run(monkeypatch):
+    monkeypatch.setattr(
+        "iris.pipeline.chat.chat_pipeline.solution_applied",
+        lambda *_args: (True, ["usage"]),
+    )
+    monkeypatch.setattr(
+        "iris.pipeline.chat.chat_pipeline.AbstractAgentPipeline.__call__",
+        lambda *_args, **_kwargs: None,
+    )
+    pipeline = ChatPipeline.__new__(ChatPipeline)
+    pipeline.chat_mode = IrisChatMode.EXERCISE
+    pipeline(
+        dto([]),
+        variant=None,
+        callback=MagicMock(),
+        event=solution_choice.SOLUTION_APPLIED_EVENT,
+    )
+    assert pipeline.applied_check_tokens == ["usage"]

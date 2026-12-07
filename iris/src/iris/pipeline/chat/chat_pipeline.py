@@ -12,6 +12,7 @@ from iris.common.logging_config import get_logger
 from iris.common.pipeline_enum import PipelineEnum
 from iris.common.reply_language import reply_language
 from iris.common.timing import timed_span
+from iris.common.token_usage_dto import TokenUsageDTO
 from iris.config import settings
 from iris.domain.chat.chat_pipeline_execution_dto import ChatPipelineExecutionDTO
 from iris.domain.status.activity_dto import ActivityDTO, ActivityKind
@@ -224,6 +225,8 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
     event: Optional[str]
     # Replaced per run in __call__; the default is the ordinary tutoring turn and is never mutated.
     solution_choice: SolutionChoiceTurn = SolutionChoiceTurn()
+    # Usage of the check whether a push applied the delivered solution, billed with the run.
+    applied_check_tokens: list[TokenUsageDTO] = []
     session_title_pipeline: SessionTitleGenerationPipeline
     citation_pipeline: CitationPipeline
     suggestion_pipeline: Optional[InteractionSuggestionPipeline]
@@ -390,7 +393,13 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
                         self.solution_choice.mode,
                         state.pending_context_switch,
                     ),
-                    solution_choice=self.solution_choice.choice,
+                    solution_choice=self.solution_choice.choice
+                    or self.solution_choice.reply_status,
+                    solution_request=(
+                        state.dto.solution_arm
+                        if self.solution_choice.solution_request
+                        else None
+                    ),
                 )
             logger.info(
                 "Chat first result delivered | mode=%s elapsed_ms=%.0f",
@@ -469,7 +478,7 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
             state.allow_lecture_tool = lecture_tool_future.result()
             state.allow_faq_tool = faq_tool_future.result()
             self.solution_choice = solution_choice_future.result()
-        for usage in self.solution_choice.tokens:
+        for usage in [*self.applied_check_tokens, *self.solution_choice.tokens]:
             usage.pipeline = self.get_token_pipeline(state)
             self._track_tokens(state, usage)
 
@@ -1108,8 +1117,10 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
             local = dto.settings is not None and dto.settings.is_local()
             # After a push that raised the score, Iris writes only if the push applied the delivered
             # solution; otherwise the run ends without a message and without the agent.
+            self.applied_check_tokens = []
             if event == SOLUTION_APPLIED_EVENT:
                 applied, usage = solution_applied(dto, settings.solution_choice, local)
+                self.applied_check_tokens = usage
                 if not applied:
                     for token in usage:
                         token.pipeline = self.get_token_pipeline(None)
