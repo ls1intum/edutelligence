@@ -61,6 +61,8 @@ def dto(
         solution_choice=choice,
         explains_solution=explains,
         solution_arm="OFFER",
+        delivered_solution_message_id=None,
+        programming_exercise_submission=None,
         settings=None,
         programming_exercise=exercise if mode == IrisChatMode.EXERCISE else None,
         text_exercise=exercise if mode == IrisChatMode.TEXT_EXERCISE else None,
@@ -320,7 +322,8 @@ def _post_agent_state():
 
 
 @pytest.mark.parametrize(
-    "mode", ["normal", "offer", "hint", "solution", "summarize", "explain"]
+    "mode",
+    ["normal", "offer", "hint", "solution", "acknowledge", "summarize", "explain"],
 )
 def test_post_agent_hook_attaches_the_offer_of_the_step_and_skips_the_guide(
     monkeypatch, mode
@@ -343,18 +346,19 @@ def test_post_agent_hook_attaches_the_offer_of_the_step_and_skips_the_guide(
     pipeline.post_agent_hook(state)
     state.callback.fail.assert_not_called()
     assert pipeline._refine_response.called == (
-        mode in ("normal", "offer", "hint", "explain")
+        mode in ("normal", "offer", "hint", "acknowledge", "explain")
     )
     assert pipeline._generate_suggestions.called == (
-        mode in ("normal", "hint", "solution", "explain")
+        mode in ("normal", "hint", "solution", "acknowledge", "explain")
     )
     assert (
         state.callback.send_result.call_args.kwargs["solution_choice"] == "TRY_MYSELF"
     )
     offer = state.callback.send_result.call_args.kwargs["solution_offer"]
+    # A programming solution offers the summary only once a push applied it.
     expected = {
         "offer": ["TRY_MYSELF", "SHOW_SOLUTION"],
-        "solution": ["SUMMARIZE", "SKIP_SUMMARY"],
+        "acknowledge": ["SUMMARIZE", "SKIP_SUMMARY"],
     }.get(mode)
     assert (offer.choices if offer else None) == expected
     if offer is not None:
@@ -384,6 +388,7 @@ STEP_HEADINGS = {
     "refuse": "# The student asks for the complete solution",
     "hint": "# The student chose to try it themselves",
     "solution": "# Deliver the complete solution",
+    "acknowledge": "# The student applied the solution",
     "summarize": "# The student wants to summarize the solution",
     "explain": "# The student's explanation of the solution",
 }
@@ -404,7 +409,7 @@ def test_reference_solution_reaches_only_the_solution_turn(mode):
     assert ("INSTRUCTOR CODE" in rendered) == (mode == "solution")
     if mode == "solution":
         assert rendered.count("</reference_solution>") == 1
-        assert "Artemis adds the next step below your answer" in rendered
+        assert "Artemis adds the next step below your answer" not in rendered
 
 
 def test_solution_without_reference_is_marked_as_iris_own_proposal():
@@ -502,3 +507,99 @@ def test_the_control_arm_refuses_a_solution_request_with_the_same_reasoning(
     turn = plan(data)
     assert (turn.mode, turn.choice) == (mode, None)
     assert turn.suggests_follow_ups
+
+
+def test_a_text_solution_offers_the_summary_right_away():
+    data = dto([], mode=IrisChatMode.TEXT_EXERCISE)
+    assert solution_choice.context_offer(data, "solution").choices == SUMMARY_OFFER
+    assert solution_choice.context_offer(dto([]), "solution") is None
+
+
+@pytest.mark.parametrize(
+    ("arm", "delivered", "mode"),
+    [("OFFER", 7, "acknowledge"), ("CONTROL", 7, "normal"), ("OFFER", None, "normal")],
+)
+def test_the_run_after_an_applied_solution_acknowledges_it(arm, delivered, mode):
+    data = dto([message("Done", IrisMessageRole.ASSISTANT)])
+    data.solution_arm = arm
+    data.delivered_solution_message_id = delivered
+    assert plan(data, event=solution_choice.SOLUTION_APPLIED_EVENT).mode == mode
+
+
+def applied_dto(repository):
+    solution = PyrisMessage(
+        id=7,
+        sender=IrisMessageRole.ASSISTANT,
+        contents=[
+            TextMessageContentDTO(
+                textContent="Here it is:\n```java\nint sort() { return 1; }\n```\nIn Sorter.java."
+            )
+        ],
+    )
+    data = dto([message("Show it"), solution])
+    data.delivered_solution_message_id = 7
+    data.programming_exercise_submission = SimpleNamespace(repository=repository)
+    return data
+
+
+def test_the_applied_check_compares_the_solution_code_with_the_named_files(classifier):
+    classifier.decide.return_value = (0.9, "usage")
+    applied, tokens = solution_choice.solution_applied(
+        applied_dto(
+            {"src/Sorter.java": "int sort() { return 1; }", "src/Other.java": "x"}
+        ),
+        CONFIG,
+        local=False,
+    )
+    assert (applied, tokens) == (True, ["usage"])
+    state, prompt = classifier.decide.call_args.args
+    assert prompt == solution_choice.APPLIED_PROMPT
+    assert json.loads(state) == {
+        "delivered_solution": "int sort() { return 1; }\n",
+        "student_files": {"src/Sorter.java": "int sort() { return 1; }"},
+    }
+
+
+@pytest.mark.parametrize("case", ["no", "unconfigured", "missing answer", "failing"])
+def test_the_applied_check_stays_silent_unless_the_model_says_yes(classifier, case):
+    data = applied_dto({"src/Sorter.java": "x"})
+    config = CONFIG
+    classifier.decide.return_value = (0.1, "usage")
+    if case == "unconfigured":
+        config = SolutionChoiceSettings()
+    if case == "missing answer":
+        data.delivered_solution_message_id = 99
+    if case == "failing":
+        classifier.decide.side_effect = RuntimeError("down")
+    assert solution_choice.solution_applied(data, config, local=False)[0] is False
+
+
+def test_a_push_that_did_not_apply_the_solution_ends_the_run_without_a_message(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "iris.pipeline.chat.chat_pipeline.solution_applied",
+        lambda *_args: (False, []),
+    )
+    pipeline = ChatPipeline.__new__(ChatPipeline)
+    pipeline.chat_mode = IrisChatMode.EXERCISE
+    callback = MagicMock()
+    data = dto([])
+    pipeline(
+        data,
+        variant=None,
+        callback=callback,
+        event=solution_choice.SOLUTION_APPLIED_EVENT,
+    )
+    callback.finish.assert_called_once_with(tokens=[])
+    callback.send_result.assert_not_called()
+    callback.fail.assert_not_called()
+
+
+def test_iris_words_the_invitation_to_summarize_itself():
+    assert "invite them to summarize the solution" in " ".join(
+        render_turn_context("acknowledge").split()
+    )
+    assert "invites the student to summarize" not in " ".join(
+        render_turn_context("solution").split()
+    )

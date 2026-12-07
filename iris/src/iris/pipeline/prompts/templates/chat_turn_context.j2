@@ -39,7 +39,22 @@ No instructor reference solution is available. Write your own complete solution 
 the task and say plainly that it is your proposal, not the official solution. If essential
 task details are missing, say what is missing instead of inventing them.
 {% endif %}
-Do not end with a question or an offer: Artemis adds the next step below your answer.
+{% if chat_mode == "TEXT_EXERCISE_CHAT" %}
+End with one short sentence that invites the student to summarize the solution in their
+own words to really understand it, and say that you are happy to help with that. Artemis
+adds the buttons below your answer, so do not list options.
+{% else %}
+Do not end with a question or an offer.
+{% endif %}
+{% elif solution_choice_mode == "acknowledge" %}
+# The student applied the solution
+Earlier in this chat you delivered the complete solution, and the student's latest push
+applied it: more of their tests pass now. In one or two short sentences in the student's
+language, acknowledge concretely and honestly what works now, using the latest result and
+the task's actual names. Then, in one short sentence, invite them to summarize the solution
+in their own words to really understand it, and say that you are happy to help with that.
+Do not repeat or explain the solution. Artemis adds the buttons below your answer, so do
+not list options.
 {% elif solution_choice_mode == "summarize" %}
 # The student wants to summarize the solution
 You delivered the complete solution, and the student agreed to summarize it in their own

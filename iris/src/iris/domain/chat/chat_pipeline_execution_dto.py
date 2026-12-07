@@ -62,6 +62,10 @@ class ChatPipelineExecutionDTO(PipelineExecutionDTO):
     solution_arm: Literal["OFFER", "CONTROL"] = Field(
         alias="solutionArm", default="OFFER"
     )
+    # The answer that delivered the solution, for the run after a push that checks whether the push applied it.
+    delivered_solution_message_id: Optional[int] = Field(
+        alias="deliveredSolutionMessageId", default=None
+    )
 
     @model_validator(mode="after")
     def extract_lecture_unit_id_from_combined_view_context(self):

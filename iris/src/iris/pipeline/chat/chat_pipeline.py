@@ -17,10 +17,12 @@ from iris.domain.chat.chat_pipeline_execution_dto import ChatPipelineExecutionDT
 from iris.domain.status.activity_dto import ActivityDTO, ActivityKind
 from iris.pipeline.chat.iris_chat_mode import IrisChatMode
 from iris.pipeline.chat.solution_choice import (
+    SOLUTION_APPLIED_EVENT,
     SolutionChoiceTurn,
     context_offer,
     plan_turn,
     reference_solution,
+    solution_applied,
 )
 from iris.pipeline.prompts.environment import prompt_environment
 from iris.pipeline.session_title_generation_pipeline import (
@@ -1104,6 +1106,15 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
 
             # Delegate to parent class for standardized execution
             local = dto.settings is not None and dto.settings.is_local()
+            # After a push that raised the score, Iris writes only if the push applied the delivered
+            # solution; otherwise the run ends without a message and without the agent.
+            if event == SOLUTION_APPLIED_EVENT:
+                applied, usage = solution_applied(dto, settings.solution_choice, local)
+                if not applied:
+                    for token in usage:
+                        token.pipeline = self.get_token_pipeline(None)
+                    callback.finish(tokens=usage)
+                    return
             super().__call__(dto, variant, callback, local=local)
 
         except Exception as e:
