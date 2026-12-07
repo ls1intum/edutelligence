@@ -14,7 +14,7 @@ class ChatStatusUpdateDTO(StatusUpdateDTO):
 
     result: Optional[str] = None
     solution_offer: Optional[SolutionOffer] = Field(alias="solutionOffer", default=None)
-    # The choice Pyris read from a typed reply to the offer; Artemis stores it like a click.
+    # The choice the answer carries out for the offer it answers, clicked or typed; Artemis stores it on the answer.
     solution_choice: Optional[SolutionChoice] = Field(
         alias="solutionChoice", default=None
     )

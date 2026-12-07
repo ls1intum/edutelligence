@@ -388,7 +388,7 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
                         self.solution_choice.mode,
                         state.pending_context_switch,
                     ),
-                    solution_choice=self.solution_choice.typed_choice,
+                    solution_choice=self.solution_choice.choice,
                 )
             logger.info(
                 "Chat first result delivered | mode=%s elapsed_ms=%.0f",

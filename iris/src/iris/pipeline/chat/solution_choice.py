@@ -1,10 +1,10 @@
 """Detect a request for the complete solution and steer the turns of the choice that follows.
 
 Two offers follow each other: the solution offer (try it myself or see the solution) and, after a
-delivered solution, the summary offer (summarize it in my own words or not). Artemis decides the steps
-after an offer (a clicked button, a typed reply to it, and the summary the student writes) and sends
-them as ``solution_step``. Pyris reads the choice from a typed reply and otherwise classifies
-messages that are not one of these steps.
+delivered solution, the summary offer (summarize it in my own words or not). A click and a typed
+reply answer an offer alike. Artemis tells which offer the latest message answers and whether it
+explains the solution; Pyris takes a clicked choice as given and classifies a typed one. The answer
+reports the choice it carried out, which Artemis stores on it.
 """
 
 import json
@@ -62,13 +62,19 @@ _CHOICE_MODES: dict[SolutionChoice, Mode] = {
     "SKIP_SUMMARY": "normal",
 }
 
-# A typed reply to an offer: the question, and the choice for yes and for no.
-# A typed reply always closes the offer: anything but the solution or the summary declines it.
+# A typed reply to the solution or the summary offer: the question, and the choice for yes and for no.
+# A typed reply always answers the offer: anything but the solution or the summary declines it.
 # A declined or failed reply leaves ordinary tutoring, whether it asks for help or a new question.
-_TYPED_REPLIES: dict[str, tuple[str, SolutionChoice, SolutionChoice]] = {
-    "SUMMARY_REPLY": (SUMMARY_PROMPT, "SUMMARIZE", "SKIP_SUMMARY"),
-    "OFFER_REPLY": (CHOICE_PROMPT, "SHOW_SOLUTION", "TRY_MYSELF"),
-}
+_SOLUTION_REPLY: tuple[str, SolutionChoice, SolutionChoice] = (
+    CHOICE_PROMPT,
+    "SHOW_SOLUTION",
+    "TRY_MYSELF",
+)
+_SUMMARY_REPLY: tuple[str, SolutionChoice, SolutionChoice] = (
+    SUMMARY_PROMPT,
+    "SUMMARIZE",
+    "SKIP_SUMMARY",
+)
 
 # The buttons of the offer an answer in this mode ends with.
 OFFER_CHOICES: dict[Mode, list[SolutionChoice]] = {
@@ -85,8 +91,9 @@ class SolutionChoiceTurn:
 
     mode: Mode = "normal"
     tokens: list[TokenUsageDTO] = field(default_factory=list)
-    # Set when the choice was read from a typed reply, so that Artemis can store it.
-    typed_choice: SolutionChoice | None = None
+    # The choice this turn carries out for the offer it answers, clicked or typed.
+    # Artemis stores it on the answer.
+    choice: SolutionChoice | None = None
 
     @property
     def solution_unlocked(self) -> bool:
@@ -117,19 +124,22 @@ def plan_turn(
     turn = SolutionChoiceTurn()
     if not dto.solution_choice_enabled or event or chat_mode not in _EXERCISE_MODES:
         return turn
-    step = dto.solution_step
-    if step in ("TRY_MYSELF", "SHOW_SOLUTION", "SUMMARIZE"):
-        turn.mode = _CHOICE_MODES[step]
-        return turn
-    if step in _TYPED_REPLIES:
-        question, yes, no = _TYPED_REPLIES[step]
+    offer = dto.answered_offer
+    if offer is not None:
+        if dto.solution_choice in offer.choices:
+            turn.choice = dto.solution_choice
+            turn.mode = _CHOICE_MODES[turn.choice]
+            return turn
+        question, yes, no = (
+            _SOLUTION_REPLY if "SHOW_SOLUTION" in offer.choices else _SUMMARY_REPLY
+        )
         chosen = _decide(dto, config, question, local, turn.tokens)
-        turn.typed_choice = yes if chosen else no
+        turn.choice = yes if chosen else no
         turn.mode = _CHOICE_MODES[yes] if chosen else "normal"
         return turn
     if _decide(dto, config, CLASSIFIER_PROMPT, local, turn.tokens):
         turn.mode = "offer"
-    elif step == "EXPLAIN_SOLUTION":
+    elif dto.explains_solution:
         turn.mode = "explain"
     return turn
 

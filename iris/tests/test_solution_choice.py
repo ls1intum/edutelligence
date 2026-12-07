@@ -1,4 +1,4 @@
-"""Synthetic tests: latest-turn classification, button steps and the prompts of each step."""
+"""Synthetic tests: latest-turn classification, answers to offers and the prompts of each step."""
 
 # pylint: disable=protected-access,redefined-outer-name  # Replace pipeline hooks; pytest fixtures.
 
@@ -16,6 +16,7 @@ import iris.pipeline.pipeline  # noqa: F401  pylint: disable=unused-import
 from iris.common.pyris_message import IrisMessageRole, PyrisMessage
 from iris.config import Settings, SolutionChoiceSettings
 from iris.domain.chat.chat_pipeline_execution_dto import ChatPipelineExecutionDTO
+from iris.domain.chat.solution_choice_dto import SolutionOffer
 from iris.domain.data.text_message_content_dto import TextMessageContentDTO
 from iris.domain.status.suggested_context_dto import SuggestedContextDTO
 from iris.llm.external.logos_decision import LogosDecisionModel
@@ -32,13 +33,33 @@ def message(text, role=IrisMessageRole.USER):
     return PyrisMessage(sender=role, contents=[TextMessageContentDTO(textContent=text)])
 
 
-def dto(history, *, mode=IrisChatMode.EXERCISE, step=None):
+SOLUTION_OFFER = ["TRY_MYSELF", "SHOW_SOLUTION"]
+SUMMARY_OFFER = ["SUMMARIZE", "SKIP_SUMMARY"]
+
+
+def offer(choices):
+    return SolutionOffer(
+        chatMode=IrisChatMode.EXERCISE.value, entityId=42, choices=choices
+    )
+
+
+def dto(
+    history,
+    *,
+    mode=IrisChatMode.EXERCISE,
+    answered=None,
+    choice=None,
+    explains=False,
+):
+    """A run as Artemis sends it: ``answered`` is the offer the latest message answers."""
     exercise = SimpleNamespace(id=42, solution_repository={}, example_solution=None)
     return SimpleNamespace(
         chat_history=history,
         chat_mode=mode,
         solution_choice_enabled=True,
-        solution_step=step,
+        answered_offer=offer(answered) if answered else None,
+        solution_choice=choice,
+        explains_solution=explains,
         settings=None,
         programming_exercise=exercise if mode == IrisChatMode.EXERCISE else None,
         text_exercise=exercise if mode == IrisChatMode.TEXT_EXERCISE else None,
@@ -114,21 +135,26 @@ def test_classifier_is_not_called(classifier, data, event, config):
     "chat_mode", [IrisChatMode.EXERCISE, IrisChatMode.TEXT_EXERCISE]
 )
 @pytest.mark.parametrize(
-    "step",
+    ("answered", "choice", "explains"),
     [
-        None,
-        "TRY_MYSELF",
-        "SHOW_SOLUTION",
-        "SUMMARIZE",
-        "OFFER_REPLY",
-        "SUMMARY_REPLY",
-        "EXPLAIN_SOLUTION",
+        (None, None, False),
+        (SOLUTION_OFFER, "SHOW_SOLUTION", False),
+        (SOLUTION_OFFER, None, False),
+        (SUMMARY_OFFER, "SUMMARIZE", False),
+        (None, None, True),
     ],
+    ids=["request", "click", "typed reply", "summary click", "explanation"],
 )
 def test_disabled_workflow_keeps_regular_tutoring_without_classification(
-    classifier, chat_mode, step
+    classifier, chat_mode, answered, choice, explains
 ):
-    data = dto([message("Show the complete solution")], mode=chat_mode, step=step)
+    data = dto(
+        [message("Show the complete solution")],
+        mode=chat_mode,
+        answered=answered,
+        choice=choice,
+        explains=explains,
+    )
     data.solution_choice_enabled = False
     classifier.decide.return_value = (0.99, "usage")
     turn = plan(data)
@@ -158,64 +184,69 @@ def test_classifier_failure_keeps_tutoring(classifier):
 
 
 @pytest.mark.parametrize(
-    ("step", "mode"),
-    [("TRY_MYSELF", "hint"), ("SHOW_SOLUTION", "solution"), ("SUMMARIZE", "summarize")],
+    ("choices", "choice", "mode"),
+    [
+        (SOLUTION_OFFER, "TRY_MYSELF", "hint"),
+        (SOLUTION_OFFER, "SHOW_SOLUTION", "solution"),
+        (SUMMARY_OFFER, "SUMMARIZE", "summarize"),
+        (SUMMARY_OFFER, "SKIP_SUMMARY", "normal"),
+    ],
 )
-def test_button_steps_bypass_the_classifier(classifier, step, mode):
-    assert plan(dto([message("Show me the complete solution")], step=step)).mode == mode
+def test_a_click_is_carried_out_without_the_classifier(
+    classifier, choices, choice, mode
+):
+    turn = plan(dto([message("Button label")], answered=choices, choice=choice))
+    assert (turn.mode, turn.choice) == (mode, choice)
     classifier.decide.assert_not_called()
 
 
-@pytest.mark.parametrize(("probability", "mode"), [(0.0, "explain"), (0.9, "offer")])
-def test_message_after_a_solution_is_an_explanation_unless_it_asks_again(
-    classifier, probability, mode
-):
-    classifier.decide.return_value = (probability, "usage")
-    assert (
-        plan(dto([message("It loops over all items")], step="EXPLAIN_SOLUTION")).mode
-        == mode
-    )
-
-
 @pytest.mark.parametrize(
-    ("probability", "mode", "choice"),
-    [(0.9, "solution", "SHOW_SOLUTION"), (0.2, "normal", "TRY_MYSELF")],
+    ("choices", "probability", "mode", "choice", "prompt"),
+    [
+        (SOLUTION_OFFER, 0.9, "solution", "SHOW_SOLUTION", "CHOICE_PROMPT"),
+        (SOLUTION_OFFER, 0.2, "normal", "TRY_MYSELF", "CHOICE_PROMPT"),
+        (SUMMARY_OFFER, 0.9, "summarize", "SUMMARIZE", "SUMMARY_PROMPT"),
+        (SUMMARY_OFFER, 0.1, "normal", "SKIP_SUMMARY", "SUMMARY_PROMPT"),
+    ],
 )
-def test_typed_reply_to_the_offer_counts_as_the_matching_button(
-    classifier, probability, mode, choice
+def test_a_typed_reply_is_classified_into_the_matching_button(
+    classifier, choices, probability, mode, choice, prompt
 ):
     classifier.decide.return_value = (probability, "usage")
-    turn = plan(dto([message("yes show me")], step="OFFER_REPLY"))
-    assert (turn.mode, turn.typed_choice) == (mode, choice)
-    assert classifier.decide.call_args.args[1] == solution_choice.CHOICE_PROMPT
+    turn = plan(dto([message("yes")], answered=choices))
+    assert (turn.mode, turn.choice) == (mode, choice)
+    assert classifier.decide.call_args.args[1] == getattr(solution_choice, prompt)
     assert turn.tokens == ["usage"]
 
 
-def test_failed_reply_classification_declines_the_offer_and_tutors_as_usual(
-    classifier,
-):
-    classifier.decide.side_effect = RuntimeError("down")
-    turn = plan(dto([message("yes")], step="OFFER_REPLY"))
-    assert (turn.mode, turn.typed_choice) == ("normal", "TRY_MYSELF")
-
-
-def test_failed_summary_reply_classification_declines_the_summary(classifier):
-    classifier.decide.side_effect = RuntimeError("down")
-    turn = plan(dto([message("sure")], step="SUMMARY_REPLY"))
-    assert (turn.mode, turn.typed_choice) == ("normal", "SKIP_SUMMARY")
+def test_a_click_that_is_not_a_button_of_the_offer_is_read_as_typed(classifier):
+    classifier.decide.return_value = (0.9, "usage")
+    turn = plan(dto([message("yes")], answered=SUMMARY_OFFER, choice="SHOW_SOLUTION"))
+    assert turn.choice == "SUMMARIZE"
 
 
 @pytest.mark.parametrize(
-    ("probability", "mode", "choice"),
-    [(0.9, "summarize", "SUMMARIZE"), (0.1, "normal", "SKIP_SUMMARY")],
+    ("choices", "choice"),
+    [(SOLUTION_OFFER, "TRY_MYSELF"), (SUMMARY_OFFER, "SKIP_SUMMARY")],
 )
-def test_typed_reply_to_the_summary_offer_counts_as_the_matching_button(
-    classifier, probability, mode, choice
+def test_failed_reply_classification_declines_the_offer(classifier, choices, choice):
+    classifier.decide.side_effect = RuntimeError("down")
+    turn = plan(dto([message("yes")], answered=choices))
+    assert (turn.mode, turn.choice) == ("normal", choice)
+
+
+def test_a_message_that_answers_no_offer_is_classified_as_new(classifier):
+    turn = plan(dto([message("yes")], choice="SHOW_SOLUTION"))
+    assert (turn.mode, turn.choice) == ("normal", None)
+    assert classifier.decide.call_args.args[1] == solution_choice.CLASSIFIER_PROMPT
+
+
+@pytest.mark.parametrize(("probability", "mode"), [(0.0, "explain"), (0.9, "offer")])
+def test_message_after_the_summary_request_is_an_explanation_unless_it_asks_again(
+    classifier, probability, mode
 ):
     classifier.decide.return_value = (probability, "usage")
-    turn = plan(dto([message("sure")], step="SUMMARY_REPLY"))
-    assert (turn.mode, turn.typed_choice) == (mode, choice)
-    assert classifier.decide.call_args.args[1] == solution_choice.SUMMARY_PROMPT
+    assert plan(dto([message("It loops over all items")], explains=True)).mode == mode
 
 
 def test_no_offer_without_an_exercise():
@@ -272,11 +303,6 @@ def test_post_agent_hook_sends_the_offer_for_the_exercise_switched_to(monkeypatc
     )
 
 
-def test_button_steps_send_no_typed_choice(classifier):
-    assert plan(dto([message("x")], step="SHOW_SOLUTION")).typed_choice is None
-    classifier.decide.assert_not_called()
-
-
 def _post_agent_state():
     return SimpleNamespace(
         dto=dto([]),
@@ -306,7 +332,7 @@ def test_post_agent_hook_attaches_the_offer_of_the_step_and_skips_the_guide(
     )
     pipeline = ChatPipeline.__new__(ChatPipeline)
     pipeline.chat_mode = IrisChatMode.EXERCISE
-    pipeline.solution_choice = SolutionChoiceTurn(mode=mode, typed_choice="TRY_MYSELF")
+    pipeline.solution_choice = SolutionChoiceTurn(mode=mode, choice="TRY_MYSELF")
     pipeline.mcq_pipeline = MagicMock()
     pipeline._refine_response = MagicMock(return_value="Refined")
     pipeline._add_citations = lambda _state, result: result

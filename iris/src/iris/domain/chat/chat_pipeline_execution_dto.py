@@ -1,8 +1,9 @@
-from typing import List, Literal, Optional
+from typing import List, Optional
 
 from pydantic import Field, model_validator
 
 from iris.common.pyris_message import PyrisMessage
+from iris.domain.chat.solution_choice_dto import SolutionChoice, SolutionOffer
 from iris.domain.data.course_dto import CourseDTO
 from iris.domain.data.lecture_context_dto import (
     CombinedViewContextDTO,
@@ -47,17 +48,15 @@ class ChatPipelineExecutionDTO(PipelineExecutionDTO):
     # Artemis sends its platform-wide runtime toggle for every run.
     solution_choice_enabled: bool = Field(alias="solutionChoiceEnabled", default=True)
 
-    # Set by Artemis from the stored choices; without it Pyris classifies the message.
-    solution_step: Optional[
-        Literal[
-            "TRY_MYSELF",
-            "SHOW_SOLUTION",
-            "OFFER_REPLY",
-            "SUMMARIZE",
-            "SUMMARY_REPLY",
-            "EXPLAIN_SOLUTION",
-        ]
-    ] = Field(alias="solutionStep", default=None)
+    # Artemis decides from the history where the latest message stands in the solution workflow.
+    # The offer the message answers, by click or text; None if it answers none.
+    answered_offer: Optional[SolutionOffer] = Field(alias="answeredOffer", default=None)
+    # The button clicked on that offer; without it the reply is classified.
+    solution_choice: Optional[SolutionChoice] = Field(
+        alias="solutionChoice", default=None
+    )
+    # The message follows the request to summarize the solution in the student's own words.
+    explains_solution: bool = Field(alias="explainsSolution", default=False)
 
     @model_validator(mode="after")
     def extract_lecture_unit_id_from_combined_view_context(self):

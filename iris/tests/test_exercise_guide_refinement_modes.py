@@ -24,7 +24,9 @@ def _make_dto():
     return SimpleNamespace(
         chat_history=[],
         solution_choice_enabled=True,
-        solution_step=None,
+        answered_offer=None,
+        solution_choice=None,
+        explains_solution=False,
         user=SimpleNamespace(id=1, lang_key="en"),
         course=SimpleNamespace(
             id=7,
