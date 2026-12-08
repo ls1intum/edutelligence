@@ -846,7 +846,13 @@ class AbstractAgentPipeline(ABC, Pipeline, Generic[DTO, VARIANT]):
 
     @observe(name="Abstract Agent Pipeline")
     def __call__(
-        self, dto: DTO, variant: VARIANT, callback: StatusCallback, local: bool = False
+        self,
+        dto: DTO,
+        variant: VARIANT,
+        callback: StatusCallback,
+        local: bool = False,
+        *,
+        initial_tokens: list[TokenUsageDTO] | None = None,
     ):
         """
         Call the agent pipeline with the provided arguments.
@@ -856,6 +862,7 @@ class AbstractAgentPipeline(ABC, Pipeline, Generic[DTO, VARIANT]):
             variant: The variant configuration to use
             callback: Status callback for updates
             local: If True, use local models; if False, use cloud models
+            initial_tokens: Usage from calls completed before the agent run started
         """
         start_time = time.perf_counter()
         pipeline_name = self.__class__.__name__
@@ -872,7 +879,7 @@ class AbstractAgentPipeline(ABC, Pipeline, Generic[DTO, VARIANT]):
         # while a subclass' outer error path lives outside this method and can only reach
         # self.tokens. Both names point at the same list, so a run that dies mid-flight reports
         # what it spent up to that point, and never the leftovers of the instance's previous run.
-        state.tokens = []
+        state.tokens = list(initial_tokens or [])
         self.tokens = state.tokens
         state.dto = dto
         state.db = VectorDatabase()

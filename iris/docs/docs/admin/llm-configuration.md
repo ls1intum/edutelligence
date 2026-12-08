@@ -404,3 +404,54 @@ curl -H "Authorization: <your-token>" http://localhost:8000/api/v1/health/
 ```
 
 If the `Pipelines` module shows `DOWN`, there is likely a model configuration issue.
+
+## Complete-solution choices
+
+In programming and text exercise chats, Iris can detect that a student asks for the
+complete solution and let them choose: try it themselves with help, or see the solution.
+Set `solution_choice.classifier_model` in `application.yml` to the **id** of a
+`logos_decision` model from `llm_config.yml` to enable automatic classification. Students can still click choices on existing offers while the model ID is unset.
+A decision model answers through the Logos `/v1/systemone` endpoint with a probability
+instead of generated text, so the check takes well under a second.
+
+```yaml
+- id: logos-jev-27b-vl
+  type: logos_decision
+  model: autotrust/JEV-27B-VL
+  base_url: https://your-logos-instance/v1
+  api_key: <key>
+```
+
+```yaml
+solution_choice:
+  classifier_model: <model id>
+  # For students who chose local AI; when unset, their messages are not classified.
+  classifier_model_local: <local model id>
+```
+
+Before each student message, the classifier sees the last few messages and rates
+only the latest one; earlier messages only resolve references such as
+"show it to me anyway". If the call fails, Iris tutors as usual.
+
+Artemis decides per request whether the workflow runs (`solutionChoiceEnabled`) and which study group
+applies (`solutionArm`); see the Artemis feature toggles **Iris Solution Choice** and **Iris Solution Choice: Offer Group**.
+When the probability is above 0.5 in the control group, Iris explains why trying it yourself is worthwhile
+and refuses without an offer. In the offer group, Iris writes the offer itself and the client shows two buttons. Artemis
+validates a click against the open offer and tells Iris which step follows:
+
+- **Try it myself:** Iris encourages the choice and gives one concrete hint.
+- **Show the solution:** Artemis attaches the instructor's solution repository or the text
+  exercise's example solution, and Iris bases its solution on it. Without one, Iris writes
+  its own and says so. For text exercises, Iris includes the invitation to summarize with the solution. For programming exercises, it offers to summarize after a successful build applies the solution: the same
+  classifier model compares the pushed code with the delivered solution. Without a model, or if the check fails,
+  Iris treats the push as not applied and checks the next successful build again.
+- **Yes, I'll summarize it:** Iris says in a few sentences what the summary should cover. The next message is treated as that
+  explanation, and Iris gives feedback on it.
+- **No thanks:** Clicking this button records the choice without an Iris reply. A typed decline
+  records the same choice and Iris continues with a normal tutoring reply.
+- **A typed reply** instead of a click uses one classifier call to check for acceptance and rejection.
+  If exactly one applies, Iris follows that choice. If neither applies, Iris closes the offer as
+  `UNRELATED` and continues tutoring. If both apply or classification is unavailable or fails,
+  Artemis records `UNCLASSIFIED` and Iris continues tutoring.
+
+Update Artemis and Iris together before enabling the classifier.

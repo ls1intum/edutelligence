@@ -218,8 +218,9 @@ def test_failed_run_reports_the_usage_of_every_call_once(monkeypatch):
     pipeline = _pipeline(IrisChatMode.COURSE)
     callback, outbox = _callback_with_outbox()
 
-    def run(self, dto, variant, callback, local=False):
+    def run(self, dto, variant, callback, local=False, initial_tokens=None):
         state = _agent_state(llm)
+        state.tokens.extend(initial_tokens or [])
         self.tokens = state.tokens
         self._run_agent_loop(state)
 
