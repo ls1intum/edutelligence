@@ -1122,8 +1122,7 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
             # Delegate to parent class for standardized execution
             local = dto.settings is not None and dto.settings.is_local()
             # After a successful build, Iris writes only if the push applied the delivered
-            # solution; otherwise the run handles the event Artemis handed over instead,
-            # or ends without a message and without the agent.
+            # solution; otherwise the run ends without a message and without the agent.
             usage = []
             self.tokens = usage
             if event == SOLUTION_APPLIED_EVENT:
@@ -1139,10 +1138,8 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
                 for token in usage:
                     token.pipeline = self.get_token_pipeline(None)
                 if not applied:
-                    if not dto.fallback_event:
-                        callback.finish(tokens=usage)
-                        return
-                    self.event = dto.fallback_event
+                    callback.finish(tokens=usage)
+                    return
             super().__call__(dto, variant, callback, local=local, initial_tokens=usage)
 
         except Exception as e:

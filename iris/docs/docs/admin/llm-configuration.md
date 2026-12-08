@@ -444,8 +444,7 @@ validates a click against the open offer and tells Iris which step follows:
   exercise's example solution, and Iris bases its solution on it. Without one, Iris writes
   its own and says so. For text exercises, Iris includes the invitation to summarize with the solution. For programming exercises, it offers to summarize after a successful build applies the solution: the same
   classifier model compares the pushed code with the delivered solution. Without a model, or if the check fails,
-  Iris treats the push as not applied and checks the next successful build again. If the push also triggers
-  another proactive event, Artemis passes it as `fallbackEvent`, and Iris handles that event in the same run instead.
+  Iris treats the push as not applied and checks the next successful build again.
 - **Yes, I'll summarize it:** Iris says in a few sentences what the summary should cover. The next message is treated as that
   explanation, and Iris gives feedback on it.
 - **No thanks:** Clicking this button records the choice without an Iris reply. A typed decline

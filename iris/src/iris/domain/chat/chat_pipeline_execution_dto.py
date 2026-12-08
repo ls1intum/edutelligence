@@ -66,8 +66,6 @@ class ChatPipelineExecutionDTO(PipelineExecutionDTO):
     delivered_solution_message_id: Optional[int] = Field(
         alias="deliveredSolutionMessageId", default=None
     )
-    # The event that run handles instead when the push did not apply the solution, so that one push starts one run.
-    fallback_event: Optional[str] = Field(alias="fallbackEvent", default=None)
 
     @model_validator(mode="after")
     def extract_lecture_unit_id_from_combined_view_context(self):
