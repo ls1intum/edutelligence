@@ -433,13 +433,19 @@ Before each student message, the classifier sees the last few messages and rates
 only the latest one; earlier messages only resolve references such as
 "show it to me anyway". If the call fails, Iris tutors as usual.
 
-When the probability is above 0.5, Iris writes the offer itself and the client shows two buttons. Artemis
+Artemis decides per request whether the workflow runs (`solutionChoiceEnabled`) and which study group
+applies (`solutionArm`); see the Artemis feature toggles **Iris Solution Choice** and **Iris Solution Choice: Offer Group**.
+When the probability is above 0.5 in the control group, Iris explains why trying it yourself is worthwhile
+and refuses without an offer. In the offer group, Iris writes the offer itself and the client shows two buttons. Artemis
 validates a click against the open offer and tells Iris which step follows:
 
 - **Try it myself:** Iris encourages the choice and gives one concrete hint.
 - **Show the solution:** Artemis attaches the instructor's solution repository or the text
   exercise's example solution, and Iris bases its solution on it. Without one, Iris writes
-  its own and says so. For text exercises, Iris includes the invitation to summarize with the solution. For programming exercises, it offers to summarize after a successful build applies the solution.
+  its own and says so. For text exercises, Iris includes the invitation to summarize with the solution. For programming exercises, it offers to summarize after a successful build applies the solution: the same
+  classifier model compares the pushed code with the delivered solution. Without a model, or if the check fails,
+  Iris treats the push as not applied and checks the next successful build again. If the push also triggers
+  another proactive event, Artemis passes it as `fallbackEvent`, and Iris handles that event in the same run instead.
 - **Yes, I'll summarize it:** Iris says in a few sentences what the summary should cover. The next message is treated as that
   explanation, and Iris gives feedback on it.
 - **No thanks:** Clicking this button records the choice without an Iris reply. A typed decline
