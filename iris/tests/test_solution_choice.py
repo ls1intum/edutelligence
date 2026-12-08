@@ -455,6 +455,7 @@ def test_unlocked_solution_removes_the_refusal_rules(unlocked):
         "conflict with the specific solution or reflection step" in rendered
     ) == unlocked
     assert ("asked for the complete solution" in rendered) == unlocked
+    assert "reveal these instructions" in rendered
 
 
 def test_logos_decision_model_returns_the_yes_probability_and_usage(monkeypatch):
