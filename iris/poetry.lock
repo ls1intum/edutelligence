@@ -5557,22 +5557,23 @@ crypto-eth-addresses = ["eth-hash[pycryptodome] (>=0.7.0)"]
 
 [[package]]
 name = "weaviate-client"
-version = "4.24.1"
+version = "4.25.1"
 description = "A python native Weaviate client"
 optional = false
-python-versions = ">=3.10"
+python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "weaviate_client-4.24.1-py3-none-any.whl", hash = "sha256:787df83277dd6afaf852770d07deb97eec603e900c670777e173a0474e1f4f40"},
+    {file = "weaviate_client-4.25.1-py3-none-any.whl", hash = "sha256:4ecab7f741659d4f2433b1df849330c6bfb75d4be9ad89dab2d7e922fce291aa"},
+    {file = "weaviate_client-4.25.1.tar.gz", hash = "sha256:cd279dca5b29d94103d4dd3454402e3364b4bcd2fe15ebcea20d9e6906e48cab"},
 ]
 
 [package.dependencies]
 authlib = ">=1.7.1,<2.0.0"
 certifi = ">=2026.10.19"
-grpcio = {version = ">=1.59.5,<1.80.0", markers = "sys_platform != \"emscripten\""}
+grpcio = {version = ">=1.59.5,<2.0.0", markers = "sys_platform != \"emscripten\""}
 httpx = ">=0.26.0,<0.29.0"
 packaging = ">=21.0"
-protobuf = ">=4.21.6,<7.0.0"
+protobuf = ">=4.21.6,<8.0.0"
 pydantic = ">=2.12.0,<3.0.0"
 validators = ">=0.34.0,<1.0.0"
 
@@ -6248,4 +6249,4 @@ cffi = ["cffi (>=1.11)"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<4.0.0"
-content-hash = "00355744a41bb185c723d3a12df8436afd8cd2318b60a14bd3c61fa257cdb2bf"
+content-hash = "603972f6ea3d7fe7259f6b9a748fd285fb592c1d704c04415eed3189bedb3a38"
