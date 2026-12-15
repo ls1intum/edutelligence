@@ -139,7 +139,8 @@ def test_chat_classifier_requests_logprobs_with_the_ab_prompt(classifier):
     assert messages[0] == message(
         solution_choice.CHAT_CLASSIFIER_PROMPT, IrisMessageRole.SYSTEM
     )
-    assert json.loads(messages[1].contents[0].text_content)[0]["isTarget"]
+    assert '"isTarget": true' in messages[1].contents[0].text_content
+    assert "Output only A or B." in messages[1].contents[0].text_content
     assert args.logprobs and args.top_logprobs == 5 and args.temperature == 0
     assert classifier.chat.call_args.kwargs["tools"] is None
 
@@ -678,7 +679,8 @@ def test_the_applied_check_can_use_the_chat_model(classifier):
     assert (applied, tokens) == (True, [response.token_usage])
     messages = classifier.chat.call_args.args[0]
     assert "contain that solution" in messages[0].contents[0].text_content
-    assert "delivered_solution" in json.loads(messages[1].contents[0].text_content)
+    assert '"delivered_solution"' in messages[1].contents[0].text_content
+    assert "Output only A or B." in messages[1].contents[0].text_content
 
 
 @pytest.mark.parametrize("case", ["no", "unconfigured", "missing answer", "failing"])
