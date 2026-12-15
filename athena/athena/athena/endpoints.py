@@ -116,8 +116,6 @@ def submissions_consumer(func: Union[
 
         # Call the actual consumer asynchronously
         background_tasks.add_task(func, exercise, submissions, **kwargs)
-
-        return None
     return wrapper
 
 
@@ -273,8 +271,6 @@ def feedback_consumer(func: Union[
 
         # Call the actual consumer asynchronously
         background_tasks.add_task(func, exercise, submission, feedbacks, **kwargs)
-
-        return None
     return wrapper
 
 
