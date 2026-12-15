@@ -17,10 +17,42 @@ For **Pyris**, follow the [legacy installation guide](https://ls1intum.github.io
 
 ### Athena with Docker Compose
 
-1. Record the current Compose project name, PostgreSQL volume and image digests. Back up the database and configuration. Keep the existing checkout for rollback.
-2. Use the root of the [Athena checkout](https://github.com/ls1intum/Athena) in place of the old `athena/` subdirectory. Restore your `deployments.ini` and `modules.ini` there and keep the same environment files, domain and TLS paths. See the [Docker setup](https://ls1intum.github.io/Athena/docs/dev/run/docker/#published-images).
-3. Set `ATHENA_TAG` explicitly to the version you tested. The default changed from `develop` to `v3.9`. Set `COMPOSE_PROJECT_NAME` to the recorded project name and run `docker compose -f docker-compose.prod.yml config` in a private terminal. The output may contain secrets. Verify the image digests, resolved mounts and original `postgres_data` volume before starting the replacement.
-4. Test feedback on a separate installation with a copy of the database. If the switch fails, stop the replacement and use the previous checkout, configuration and images. Restore the backup if the data changed.
+**Before pulling images**, back up the database and configuration. Keep the old checkout and record the PostgreSQL volume name. Export `COMPOSE_PROJECT_NAME` with the existing project name. In the old `athena/` directory, save a rollback override for every service, including PostgreSQL and Caddy. Take the image ID from the running container because the registry tag may already have moved.
+
+```bash
+(
+  set -euC
+  services=$(docker compose -f docker-compose.prod.yml config --services)
+  printf 'services:\n' > rollback.yml
+  for service in $services; do
+    container=$(docker compose -f docker-compose.prod.yml ps -q "$service")
+    test -n "$container"
+    id=$(docker container inspect --format '{{.Image}}' "$container")
+    image="athena-rollback/$service:${id#sha256:}"
+    docker image tag "$id" "$image"
+    printf '  %s:\n    image: %s\n' "$service" "$image" >> rollback.yml
+  done
+)
+```
+
+Stop if the command fails. Use only a complete override from a successful run. Keep these local images and the override until you have verified the migration. Do not prune them.
+
+**Prepare the replacement** at the root of the [Athena checkout](https://github.com/ls1intum/Athena). Restore `deployments.ini` and `modules.ini` and keep the same environment files, domain and TLS paths. Set `ATHENA_TAG` explicitly. The default changed from `develop` to `v3.9`. See the [Docker setup](https://ls1intum.github.io/Athena/docs/dev/run/docker/#published-images).
+
+Create the [digest override](https://docs.docker.com/reference/cli/docker/compose/config/) once. Test it on an isolated installation with a copy of the database and verify feedback in Artemis. Use the same file for the switch.
+
+```bash
+docker compose -f docker-compose.prod.yml config --lock-image-digests -o release.yml
+docker compose -f docker-compose.prod.yml -f release.yml config --images
+```
+
+Check that every image includes `@sha256:` and matches the digest tested for that service. In a private terminal, run the second command without `--images` to verify the mounts and original `postgres_data` volume. The output may contain secrets. Start with `docker compose -f docker-compose.prod.yml -f release.yml up -d` and verify feedback in Artemis.
+
+**To roll back**, stop the replacement without deleting volumes. Restore the database backup if needed. From the old checkout with the original project name and configuration, start the saved images without pulling any tags.
+
+```bash
+docker compose -f docker-compose.prod.yml -f rollback.yml up -d --pull never --no-build
+```
 
 ## 🔗 Artemis Compatibility
 
