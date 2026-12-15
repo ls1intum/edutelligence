@@ -23,6 +23,11 @@ from iris.pipeline.chat.iris_chat_mode import IrisChatMode  # noqa: E402
 def _make_dto():
     return SimpleNamespace(
         chat_history=[],
+        solution_choice_enabled=True,
+        answered_offer=None,
+        solution_choice=None,
+        explains_solution=False,
+        solution_arm="OFFER",
         user=SimpleNamespace(id=1, lang_key="en"),
         course=SimpleNamespace(
             id=7,

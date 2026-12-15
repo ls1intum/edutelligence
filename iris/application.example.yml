@@ -241,3 +241,10 @@ llm_configuration:
       chat:
         local: qwen3.8-27b
         cloud: oai-gpt-5-nano-low
+
+# Select a model ID from llm_config.yml for exercise solution and reflection decisions.
+# logos-jev-27b-vl uses the decision API; logos-qwen4-solution-classifier uses chat with A/B logprobs.
+solution_choice:
+  classifier_model: null
+  # For students who chose local AI; unset skips the classifier for them.
+  classifier_model_local: null
