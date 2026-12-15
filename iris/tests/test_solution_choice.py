@@ -15,6 +15,7 @@ import yaml
 import iris.pipeline.pipeline  # noqa: F401  pylint: disable=unused-import
 from iris.common.message_converters import describe_json_content
 from iris.common.pyris_message import IrisMessageRole, PyrisMessage
+from iris.common.token_logprob_dto import TokenLogprobEntry, TopLogprobCandidate
 from iris.config import Settings, SolutionChoiceSettings
 from iris.domain.chat.chat_pipeline_execution_dto import ChatPipelineExecutionDTO
 from iris.domain.chat.solution_choice_dto import SolutionOffer
@@ -74,6 +75,7 @@ def dto(
 @pytest.fixture
 def classifier(monkeypatch):
     handler = MagicMock()
+    handler.uses_decision_api = True
     handler.decide_many.return_value = ({"answer": 0.0}, "usage")
     monkeypatch.setattr(solution_choice, "LlmRequestHandler", lambda **_kwargs: handler)
     return handler
@@ -109,6 +111,81 @@ def test_classifier_sees_recent_messages_and_marks_only_the_latest(classifier):
 def test_classifier_probability_decides_the_offer(classifier, probability, mode):
     classifier.decide_many.return_value = ({"answer": probability}, "usage")
     assert plan(dto([message("Show the solution")])).mode == mode
+
+
+def chat_decision(label, label_logprob, *, top_logprobs):
+    response = message(label, IrisMessageRole.ASSISTANT)
+    response.token_logprob_entries = [
+        TokenLogprobEntry(
+            token=label,
+            logprob=label_logprob,
+            top_logprobs=[
+                TopLogprobCandidate(token=token, logprob=logprob)
+                for token, logprob in top_logprobs.items()
+            ],
+        )
+    ]
+    return response
+
+
+def test_chat_classifier_requests_logprobs_with_the_ab_prompt(classifier):
+    classifier.uses_decision_api = False
+    classifier.chat.return_value = chat_decision(
+        "A", -0.1, top_logprobs={"A": -0.1, "B": -2}
+    )
+    plan(dto([message("Show the solution")]))
+    classifier.decide_many.assert_not_called()
+    messages, args = classifier.chat.call_args.args
+    assert messages[0] == message(
+        solution_choice.CHAT_CLASSIFIER_PROMPT, IrisMessageRole.SYSTEM
+    )
+    assert json.loads(messages[1].contents[0].text_content)[0]["isTarget"]
+    assert args.logprobs and args.top_logprobs == 5 and args.temperature == 0
+    assert classifier.chat.call_args.kwargs["tools"] is None
+
+
+def test_chat_classifier_uses_the_label_when_the_other_is_outside_top_k(classifier):
+    classifier.uses_decision_api = False
+    classifier.chat.return_value = chat_decision(
+        "A", -0.01, top_logprobs={"A": -0.01, "C": -5}
+    )
+    assert plan(dto([message("Show the solution")])).mode == "offer"
+
+
+@pytest.mark.parametrize(
+    ("choices", "mode", "accept_prompt", "decline_prompt"),
+    [
+        (
+            SOLUTION_OFFER,
+            "solution",
+            "wants Iris to show",
+            "without seeing the solution",
+        ),
+        (
+            SUMMARY_OFFER,
+            "summarize",
+            "invited the student to summarize",
+            "explicitly decline to summarize",
+        ),
+    ],
+)
+def test_chat_classifier_checks_acceptance_and_decline_separately(
+    classifier, choices, mode, accept_prompt, decline_prompt
+):
+    classifier.uses_decision_api = False
+    classifier.chat.side_effect = [
+        chat_decision("A", -0.1, top_logprobs={"A": -0.1, "B": -2}),
+        chat_decision("B", -0.1, top_logprobs={"A": -2, "B": -0.1}),
+    ]
+    turn = plan(dto([message("Yes, please")], answered=choices))
+    assert turn.mode == mode
+    assert len(turn.tokens) == 2
+    prompts = [
+        call.args[0][0].contents[0].text_content
+        for call in classifier.chat.call_args_list
+    ]
+    assert accept_prompt in prompts[0]
+    assert decline_prompt in prompts[1]
 
 
 @pytest.mark.parametrize(
@@ -572,7 +649,7 @@ def applied_dto(repository):
 
 
 def test_the_applied_check_compares_the_solution_code_with_the_named_files(classifier):
-    classifier.decide.return_value = (0.9, "usage")
+    classifier.decide_many.return_value = ({"answer": 0.9}, "usage")
     applied, tokens = solution_choice.solution_applied(
         applied_dto(
             {"src/Sorter.java": "int sort() { return 1; }", "src/Other.java": "x"}
@@ -581,25 +658,40 @@ def test_the_applied_check_compares_the_solution_code_with_the_named_files(class
         local=False,
     )
     assert (applied, tokens) == (True, ["usage"])
-    state, prompt = classifier.decide.call_args.args
-    assert prompt == solution_choice.APPLIED_PROMPT
+    state, questions = classifier.decide_many.call_args.args
+    assert questions == {"answer": solution_choice.APPLIED_PROMPT}
     assert json.loads(state) == {
         "delivered_solution": "int sort() { return 1; }\n",
         "student_files": {"src/Sorter.java": "int sort() { return 1; }"},
     }
 
 
+def test_the_applied_check_can_use_the_chat_model(classifier):
+    classifier.uses_decision_api = False
+    response = chat_decision("A", -0.1, top_logprobs={"A": -0.1, "B": -2})
+    classifier.chat.return_value = response
+    applied, tokens = solution_choice.solution_applied(
+        applied_dto({"src/Sorter.java": "int sort() { return 1; }"}),
+        CONFIG,
+        local=False,
+    )
+    assert (applied, tokens) == (True, [response.token_usage])
+    messages = classifier.chat.call_args.args[0]
+    assert "contain that solution" in messages[0].contents[0].text_content
+    assert "delivered_solution" in json.loads(messages[1].contents[0].text_content)
+
+
 @pytest.mark.parametrize("case", ["no", "unconfigured", "missing answer", "failing"])
 def test_the_applied_check_stays_silent_unless_the_model_says_yes(classifier, case):
     data = applied_dto({"src/Sorter.java": "x"})
     config = CONFIG
-    classifier.decide.return_value = (0.1, "usage")
+    classifier.decide_many.return_value = ({"answer": 0.1}, "usage")
     if case == "unconfigured":
         config = SolutionChoiceSettings()
     if case == "missing answer":
         data.delivered_solution_message_id = 99
     if case == "failing":
-        classifier.decide.side_effect = RuntimeError("down")
+        classifier.decide_many.side_effect = RuntimeError("down")
     assert solution_choice.solution_applied(data, config, local=False)[0] is False
 
 

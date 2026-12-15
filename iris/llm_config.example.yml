@@ -262,6 +262,18 @@
   api_key: ""
   request_timeout_seconds: 15
 
+# Chat alternative for solution_choice.classifier_model and classifier_model_local.
+- id: logos-qwen4-solution-classifier
+  type: openai_chat
+  model: Qwen/Qwen4-35B-A3B
+  base_url: https://your-logos-instance/v1
+  api_key: ""
+  supports_logprobs: true
+  supports_top_logprobs: true
+  extra_body:
+    chat_template_kwargs:
+      enable_thinking: false
+
 # ── Logos/vLLM models (local, OpenAI-compatible) ────────────────────────────
 # Qwen3.8 is a reasoning model: keep thinking on. Logos disables it unless a
 # request asks for it; `extra_body` enables it explicitly. The chat template

@@ -129,9 +129,9 @@ class LlmRequestHandler(RequestHandler):
         llm = self._select_model(EmbeddingModel)
         return llm.embed(text)
 
-    def decide(self, state: str, question: str) -> tuple[float, TokenUsageDTO]:
-        """Return the probability that the answer to the question about the state is yes."""
-        return self._select_model(LogosDecisionModel).decide(state, question)
+    @property
+    def uses_decision_api(self) -> bool:
+        return isinstance(self._select_model(LanguageModel), LogosDecisionModel)
 
     def decide_many(
         self, state: str, questions: dict[str, str]

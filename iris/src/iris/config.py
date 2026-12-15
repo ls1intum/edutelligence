@@ -296,8 +296,9 @@ class LectureIngestionSettings(BaseModel):
 
 
 class SolutionChoiceSettings(BaseModel):
-    """Ids of logos_decision models from llm_config.yml that detect requests for a complete solution.
+    """Model IDs from llm_config.yml for the solution and reflection decisions.
 
+    Use a logos_decision model or a chat model with thinking disabled and top logprobs enabled.
     An unset model disables automatic classification for its AI selection. Explicit choices still work.
     """
 
