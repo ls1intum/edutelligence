@@ -3,6 +3,8 @@ defaults:
   supports_structured_output: true
 
 models:
+  logos_local-most-powerful:
+    max_tokens: 8000
   openai_o1-mini:
     max_completion_tokens: 8000
     n: 1
