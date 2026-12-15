@@ -56,7 +56,7 @@
     "@types/react-modal": "3.16.3",
     "@types/unzipper": "0.10.11",
     "axios": "1.21.1",
-    "eslint": "8.57.1",
+    "eslint": "9.39.5",
     "eslint-config-next": "15.5.29",
     "inquirer": "9.3.8",
     "jszip": "3.10.2",
@@ -67,14 +67,14 @@
     "postcss": "^8.5.23",
     "archiver": {
       "readdir-glob": {
-        "minimatch": "11.0.9"
+        "minimatch": "^11.0.10"
       }
     },
     "@tumaet/apollon": {
       "uuid": "^11.1.1"
     },
     "monaco-editor": {
-      "dompurify": "3.4.17"
+      "dompurify": "^3.5.0"
     },
     "@tailwindcss/typography": {
       "postcss-selector-parser": "6.1.5"
