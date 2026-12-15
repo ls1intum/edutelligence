@@ -188,11 +188,12 @@ jobs:
       - name: Route the two home pages to the standalone sites
         run: |
           set -euo pipefail
-          for pair in iris:Pyris athena:Athena; do
-            old=${pair%:*}
-            service=${pair#*:}
+          for pair in iris:Pyris:docs/admin/deployment/ athena:Athena:docs/dev/setup/install/; do
+            IFS=: read -r old service guide <<< "$pair"
             target="https://ls1intum.github.io/$service/"
-            curl --fail --silent --show-error --max-time 30 "$target" -o /dev/null
+            for url in "$target" "$target$guide"; do
+              curl --fail --location --silent --show-error --max-time 30 "$url" -o /dev/null
+            done
             printf '<!doctype html><html lang="en"><meta charset="utf-8"><title>%s</title><meta http-equiv="refresh" content="0;url=%s"><a href="%s">%s documentation</a></html>\n' \
               "$service" "$target" "$target" "$service" > "site/$old/index.html"
           done

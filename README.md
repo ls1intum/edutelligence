@@ -4,11 +4,23 @@ Development continues in the original service repositories. Use the repository f
 
 | Service | Repository and Artemis compatibility | Documentation |
 | --- | --- | --- |
-| Iris, the AI tutor | [Pyris](https://github.com/ls1intum/Pyris#artemis-compatibility) | [Pyris installation](https://ls1intum.github.io/Pyris/docs/admin/deployment) |
-| Automated assessment and feedback | [Athena](https://github.com/ls1intum/Athena#artemis-compatibility) | [Athena installation](https://ls1intum.github.io/Athena/docs/dev/setup/install) |
+| Iris, the AI tutor | [Pyris](https://github.com/ls1intum/Pyris#artemis-compatibility) | [Pyris installation](https://ls1intum.github.io/Pyris/docs/admin/deployment/) |
+| Automated assessment and feedback | [Athena](https://github.com/ls1intum/Athena#artemis-compatibility) | [Athena installation](https://ls1intum.github.io/Athena/docs/dev/setup/install/) |
 
 This repository preserves the [combined releases](https://github.com/ls1intum/edutelligence/releases), source history, pull requests and discussions.
-For an existing deployment, keep its image tag, configuration and data paths until you follow the migration instructions for that service.
+
+## Existing deployments
+
+The repository split does not require an immediate upgrade. Keep your current images and configuration until you have tested the replacement.
+
+For **Pyris**, follow the [legacy installation guide](https://ls1intum.github.io/Pyris/docs/admin/deployment/#legacy-pyris-installations) before changing Compose files or upgrading Weaviate.
+
+### Athena with Docker Compose
+
+1. Record the current Compose project name, PostgreSQL volume and image digests. Back up the database and configuration. Keep the existing checkout for rollback.
+2. Use the root of the [Athena checkout](https://github.com/ls1intum/Athena) in place of the old `athena/` subdirectory. Restore your `deployments.ini` and `modules.ini` there and keep the same environment files, domain and TLS paths. See the [Docker setup](https://ls1intum.github.io/Athena/docs/dev/run/docker/#published-images).
+3. Set `ATHENA_TAG` explicitly to the version you tested. The default changed from `develop` to `v3.9`. Set `COMPOSE_PROJECT_NAME` to the recorded project name and run `docker compose -f docker-compose.prod.yml config` in a private terminal. The output may contain secrets. Verify the image digests, resolved mounts and original `postgres_data` volume before starting the replacement.
+4. Test feedback on a separate installation with a copy of the database. If the switch fails, stop the replacement and use the previous checkout, configuration and images. Restore the backup if the data changed.
 
 ## 🔗 Artemis Compatibility
 
