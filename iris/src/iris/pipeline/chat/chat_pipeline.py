@@ -526,6 +526,8 @@ class ChatPipeline(AbstractAgentPipeline[ChatPipelineExecutionDTO, Variant]):
             "end_date": (
                 str(exercise.end_date) if exercise and exercise.end_date else ""
             ),
+            # Constant for a session (the run's model selection), so the cached prefix stays stable.
+            "local_model": state.local,
         }
 
         return self.system_prompt_template.render(template_context)
