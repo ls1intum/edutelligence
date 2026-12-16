@@ -4,14 +4,14 @@ on:
   pull_request:
     paths:
       - "iris/**"
-      - ".github/workflows/iris_build-and-push-docker.yml"
+      - "!iris/docs/**"
       - "!iris/README.md"
   push:
     branches:
       - main
     paths:
       - "iris/**"
-      - ".github/workflows/iris_build-and-push-docker.yml"
+      - "!iris/docs/**"
       - "!iris/README.md"
   release:
     types:

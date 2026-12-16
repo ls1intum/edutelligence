@@ -1,10 +1,62 @@
-# EduTelligence: AI-Powered Educational Technology Suite
+# EduTelligence archive
 
-EduTelligence is a comprehensive suite of AI-powered microservices designed to enhance Learning Management Systems (LMS) with intelligent features for education. The suite seamlessly integrates with [Artemis](https://github.com/ls1intum/Artemis) to provide automated assessment, exercise creation, competency modeling, and intelligent tutoring capabilities.
+Development continues in the original service repositories. Use the repository for the service you run to report an issue, contribute a change or choose a version for Artemis.
+
+| Service | Repository and Artemis compatibility | Documentation |
+| --- | --- | --- |
+| Iris, the AI tutor | [Pyris](https://github.com/ls1intum/Pyris#artemis-compatibility) | [Pyris installation](https://ls1intum.github.io/Pyris/docs/admin/deployment/) |
+| Automated assessment and feedback | [Athena](https://github.com/ls1intum/Athena#artemis-compatibility) | [Athena installation](https://ls1intum.github.io/Athena/docs/dev/setup/install/) |
+
+This repository preserves the [combined releases](https://github.com/ls1intum/edutelligence/releases), source history, pull requests and discussions.
+
+## Existing deployments
+
+The repository split does not require an immediate upgrade. Keep your current images and configuration until you have tested the replacement.
+
+For **Pyris**, follow the [legacy installation guide](https://ls1intum.github.io/Pyris/docs/admin/deployment/#legacy-pyris-installations) before changing Compose files or upgrading Weaviate.
+
+### Athena with Docker Compose
+
+**Before pulling images**, back up the database and configuration. Keep the old checkout and record the PostgreSQL volume name. Export `COMPOSE_PROJECT_NAME` with the existing project name. In the old `athena/` directory, save a rollback override for every service, including PostgreSQL and Caddy. Take the image ID from the running container because the registry tag may already have moved.
+
+```bash
+(
+  set -euC
+  services=$(docker compose -f docker-compose.prod.yml config --services)
+  printf 'services:\n' > rollback.yml
+  for service in $services; do
+    container=$(docker compose -f docker-compose.prod.yml ps -q "$service")
+    test -n "$container"
+    id=$(docker container inspect --format '{{.Image}}' "$container")
+    image="athena-rollback/$service:${id#sha256:}"
+    docker image tag "$id" "$image"
+    printf '  %s:\n    image: %s\n' "$service" "$image" >> rollback.yml
+  done
+)
+```
+
+Stop if the command fails. Use only a complete override from a successful run. Keep these local images and the override until you have verified the migration. Do not prune them.
+
+**Prepare the replacement** at the root of the [Athena checkout](https://github.com/ls1intum/Athena). Restore `deployments.ini` and `modules.ini` and keep the same environment files, domain and TLS paths. Set `ATHENA_TAG` explicitly. The default changed from `develop` to `v3.9`. See the [Docker setup](https://ls1intum.github.io/Athena/docs/dev/run/docker/#published-images).
+
+Create the [digest override](https://docs.docker.com/reference/cli/docker/compose/config/) once. Test it on an isolated installation with a copy of the database and verify feedback in Artemis. Use the same file for the switch.
+
+```bash
+docker compose -f docker-compose.prod.yml config --lock-image-digests -o release.yml
+docker compose -f docker-compose.prod.yml -f release.yml config --images
+```
+
+Check that every image includes `@sha256:` and matches the digest tested for that service. In a private terminal, run the second command without `--images` to verify the mounts and original `postgres_data` volume. The output may contain secrets. Start with `docker compose -f docker-compose.prod.yml -f release.yml up -d` and verify feedback in Artemis.
+
+**To roll back**, stop the replacement without deleting volumes. Restore the database backup if needed. From the old checkout with the original project name and configuration, start the saved images without pulling any tags.
+
+```bash
+docker compose -f docker-compose.prod.yml -f rollback.yml up -d --pull never --no-build
+```
 
 ## 🔗 Artemis Compatibility
 
-EduTelligence maintains compatibility with different versions of [Artemis](https://github.com/ls1intum/Artemis). The following table shows the current release line, newest first:
+This table covers releases made from the combined repository. Check the service README above for later releases.
 
 | Artemis Version | EduTelligence Version | Status    |
 | --------------- | --------------------- | --------- |
@@ -21,97 +73,11 @@ EduTelligence maintains compatibility with different versions of [Artemis](https
 
 For older versions (Artemis 9.x and 8.x), see the [full compatibility matrix](https://ls1intum.github.io/edutelligence/iris/docs/overview/compatibility/) in the documentation.
 
-> **Note:** Always ensure you're using compatible versions for optimal integration and functionality.
+## Earlier projects
 
-## Pipeline and lifecycle references
+- [Logos](https://github.com/LogosOSS/Logos)
+- [AtlasML archive](https://github.com/ls1intum/atlas-ml-archive)
 
-- **Iris:** [Pipeline system](https://ls1intum.github.io/edutelligence/iris/docs/developer/pipeline-system) and [RAG pipeline](https://ls1intum.github.io/edutelligence/iris/docs/developer/rag-pipeline)
-- **Athena:** [Module request lifecycle](https://ls1intum.github.io/edutelligence/athena/docs/dev/module/request-lifecycle)
+## License
 
-## 🚀 Sub-Services Overview
-
-### 🤖 [Iris](./iris/) - AI Virtual Tutor
-
-**Pyris** - An intermediary system that connects Artemis with various Large Language Models (LLMs) to power Iris, a virtual AI tutor.
-
-**Key Features:**
-
-- **Exercise Support**: Provides intelligent feedback on programming exercises
-- **Course Content Support**: Uses RAG (Retrieval-Augmented Generation) for detailed course content explanations
-- **Competency Generation**: Automates the creation of course competencies
-
-**Technology Stack:** Python 3.13, Poetry, FastAPI, Weaviate (Vector DB)
-
-### 🏛️ [Athena](./athena/) - Automated Assessment System
-
-A sophisticated system designed to provide (semi-)automated assessments for various types of academic exercises.
-
-**Key Features:**
-
-- **Multi-Exercise Support**: Text exercises, programming exercises, and planned UML/math support
-- **LMS Integration**: Efficient evaluation for large courses
-- **Advanced Assessment**: AI-powered grading and feedback generation
-
-**Technology Stack:** Python, Docker Compose, PostgreSQL
-
-**Documentation:** [https://ls1intum.github.io/edutelligence/athena/](https://ls1intum.github.io/edutelligence/athena/)
-
-### AtlasML
-
-AtlasML is retired; its source and history are available in the [archive](https://github.com/ls1intum/atlas-ml-archive).
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- **Python 3.13** for Iris; **Python 3.11** for Athena
-- **Poetry** for dependency management
-- **Docker & Docker Compose** for containerization
-- **Git** for version control
-
-### Installation
-
-1. **Clone the repository:**
-
-   ```bash
-   git clone https://github.com/ls1intum/edutelligence.git
-   cd edutelligence
-   ```
-
-2. **Choose your service(s):**
-   Navigate to the specific service directory you want to set up and follow its individual README instructions.
-
-### Development Setup
-
-Each service has its own development setup instructions in its respective README file. Generally, the process involves:
-
-1. Installing Poetry dependencies
-2. Setting up configuration files
-3. Running the service locally or via Docker
-
-## 🤝 Contributing
-
-We welcome contributions to improve EduTelligence! Please follow these guidelines:
-
-1. **Fork the repository** and create a feature branch
-2. **Follow the coding standards** defined in each service's documentation
-3. **Write tests** for new functionality
-4. **Update documentation** as needed
-5. **Submit a pull request** with a clear description of changes
-
-### Code Quality
-
-- All services use **pre-commit hooks** for code quality
-- **Linting** with flake8/pylint
-- **Formatting** with black
-- **Type checking** where applicable
-
-## 📄 License
-
-This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) file for details.
-
-## 📞 Support
-
-- **Issues**: [GitHub Issues](https://github.com/ls1intum/edutelligence/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/ls1intum/edutelligence/discussions)
-- **Documentation**: Individual service READMEs and documentation
+[MIT](LICENSE)

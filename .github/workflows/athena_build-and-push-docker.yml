@@ -7,10 +7,15 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "athena/**"
+      - "!athena/docs/**"
+      - ".github/scripts/athena_images-to-build.sh"
+      - "!athena/README.md"
   pull_request:
     paths:
       - "athena/**"
-      - ".github/workflows/athena_build-and-push-docker.yml"
+      - "!athena/docs/**"
       - ".github/scripts/athena_images-to-build.sh"
       - "!athena/README.md"
   release:
@@ -42,8 +47,8 @@ jobs:
           chmod +x ./.github/scripts/athena_images-to-build.sh
           IMAGE_NAMES=$(./.github/scripts/athena_images-to-build.sh)
           IMAGE_NAMES_JSON=$(echo "$IMAGE_NAMES" | jq -R -s -c 'split("\n")[:-1]')
-          echo "matrix=${IMAGE_NAMES_JSON}" > $GITHUB_OUTPUT
-          echo "has_images=$(if [ -z "$IMAGE_NAMES" ]; then echo false; else echo true; fi)" >> $GITHUB_OUTPUT
+          echo "matrix=${IMAGE_NAMES_JSON}" > "$GITHUB_OUTPUT"
+          echo "has_images=$(if [ -z "$IMAGE_NAMES" ]; then echo false; else echo true; fi)" >> "$GITHUB_OUTPUT"
 
   build_image:
     needs: find_images_to_build
@@ -86,7 +91,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set IMAGE_NAME
-        run: echo "IMAGE_NAME=$(basename ${{ matrix.image }})" >> $GITHUB_ENV
+        run: echo "IMAGE_NAME=$(basename ${{ matrix.image }})" >> "$GITHUB_ENV"
 
       - name: Docker meta
         id: meta
