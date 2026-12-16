@@ -25,8 +25,13 @@ CHAT_MODES = [
 HEADING = "# Reply discipline"
 
 
-def _render(chat_mode: str, local_model: bool, custom_instructions: str = "") -> str:
-    template = prompt_environment(TEMPLATE_DIR).get_template("chat_system_prompt.j2")
+def _render(
+    chat_mode: str,
+    local_model: bool,
+    custom_instructions: str = "",
+    template_dir: str = TEMPLATE_DIR,
+) -> str:
+    template = prompt_environment(template_dir).get_template("chat_system_prompt.j2")
     return template.render(
         {
             "user_language": "en",
@@ -63,26 +68,21 @@ def test_cloud_model_prompt_is_unchanged(chat_mode):
     assert "Evidence rule" not in rendered
 
 
-def test_cloud_prompt_equals_the_prompt_without_the_flag():
-    template = prompt_environment(TEMPLATE_DIR).get_template("chat_system_prompt.j2")
-    context = {
-        "user_language": "en",
-        "course_name": "Test Course",
-        "chat_mode": "COURSE_CHAT",
-        "support_level": "moderate",
-        "allow_lecture_tool": False,
-        "allow_faq_tool": False,
-        "has_exercises": False,
-        "custom_instructions": "",
-        "lecture_name": None,
-        "exercise_id": None,
-        "exercise_title": "",
-        "problem_statement": "",
-        "programming_language": "",
-    }
-    assert template.render({**context, "local_model": False}) == template.render(
-        context
-    )
+def test_cloud_prompt_equals_the_template_without_the_block(tmp_path):
+    """The cloud prompt is byte-identical to a template that has no block at all."""
+    source = open(
+        os.path.join(TEMPLATE_DIR, "chat_system_prompt.j2"), encoding="utf-8"
+    ).read()
+    start = source.index("{% if local_model %}")
+    end = source.index("{% endif -%}", start) + len("{% endif -%}")
+    # The pre-change template continues directly with the custom instructions tag.
+    without_block = source[:start] + source[end:].lstrip("\n")
+    (tmp_path / "chat_system_prompt.j2").write_text(without_block, encoding="utf-8")
+    for chat_mode in CHAT_MODES:
+        for custom in ("", "Keep it short."):
+            assert _render(chat_mode, False, custom) == _render(
+                chat_mode, False, custom, template_dir=str(tmp_path)
+            )
 
 
 def test_instructor_custom_instructions_keep_the_last_word():
